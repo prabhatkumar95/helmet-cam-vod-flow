@@ -1,0 +1,14 @@
+name: video_analysis
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - numpy
+  - pandas
+  - scikit-learn
+  - tqdm
+  - opencv
+  - pip:
+      - ultralytics  # This will also install PyTorch

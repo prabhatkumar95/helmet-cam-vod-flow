@@ -1,0 +1,28 @@
+# Default Experiment Configuration
+experiment_name: "vod_baseline"
+
+paths:
+  # Assuming data is in the parent directory
+  data_dir: "../data"
+  weights_dir: "./weights"
+  runs_dir: "./runs"
+
+model:
+  name: "custom_resnet"
+  pretrained: true
+  num_classes: 2 # e.g., safe, vulnerable
+
+training:
+  batch_size: 16
+  num_epochs: 50
+  learning_rate: 0.001
+  optimizer: "adam"
+  weight_decay: 0.0001
+  
+features:
+  use_optical_flow: true
+  flow_method: "raft" # or "flownet", "lucas_kanade"
+  
+augmentation:
+  resize: [224, 224]
+  horizontal_flip_prob: 0.5

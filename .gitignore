@@ -1,0 +1,43 @@
+# Private Data
+data/video_stats.csv
+data/dataset_splits/
+/media/
+
+# Videos and Images (Strict Privacy)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wmv
+*.flv
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tiff
+*.webp
+
+# Model Weights and Large Binaries
+*.pt
+*.pth
+*.bin
+optical_flow/vod/weights/
+
+# Experiment Logs and Temporary Files
+optical_flow/vod/runs/
+.ipynb_checkpoints/
+*.log
+
+# Python Environment
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+venv/
+.env
+
+# OS Files
+.DS_Store
+Thumbs.db
