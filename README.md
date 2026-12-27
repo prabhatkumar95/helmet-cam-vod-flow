@@ -22,8 +22,9 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] **EDA**: Completed initial statistical analysis and consistency verification in Jupyter.
 
 ### 🧠 Model & Features
-- [ ] Implement robust Optical Flow feature extraction.
-- [ ] Define baseline model architecture for VOD.
+- [x] Implement robust Optical Flow feature extraction and caching pipeline (subset `100` complete: 99 valid videos, 86,525 frame/flow pairs).
+- [x] Implement `CachedVODDataset` for efficient PyTorch data loading.
+- [ ] Define baseline model architecture for VOD (Initial Fusion Model drafted).
 - [ ] Initialize training pipeline.
 
 ---

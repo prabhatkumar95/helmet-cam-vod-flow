@@ -11,7 +11,7 @@ warnings.filterwarnings("ignore")
 
 # Paths
 SCRIPT_DIR = Path(__file__).parent.absolute()
-DATASET_PATH = "/media/prabhat-kumar/Data/wsl_home/Datasets/Helment_Cam_Dataset/Drive_Recordings/"
+DATASET_PATH = "/mnt/Data/wsl_home/Datasets/Helment_Cam_Dataset/Drive_Recordings/"
 OUTPUT_CSV = SCRIPT_DIR / "video_stats.csv"
 MODEL_PATH = SCRIPT_DIR / "yolov8n.pt"
 

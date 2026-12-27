@@ -1,6 +1,7 @@
 # Private Data
 data/video_stats.csv
 data/dataset_splits/
+data/cache/
 /media/
 
 # Videos and Images (Strict Privacy)
