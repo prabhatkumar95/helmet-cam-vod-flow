@@ -159,29 +159,40 @@ def compute_ego_compensated_flow(
     epi_inlier_ratio = 0.0
 
     if len(pts1) >= 16:
-        H_est, mask_h = cv2.findHomography(
-            pts1,
-            pts2,
-            method=cv2.RANSAC,
-            ransacReprojThreshold=ransac_thresh,
-            maxIters=1000,
-            confidence=0.99,
-        )
-        if H_est is not None and mask_h is not None and np.all(np.isfinite(H_est)):
-            H = H_est
-            inlier_ratio = float(mask_h.mean())
+        try:
+            H_est, mask_h = cv2.findHomography(
+                pts1,
+                pts2,
+                method=cv2.RANSAC,
+                ransacReprojThreshold=ransac_thresh,
+                maxIters=1000,
+                confidence=0.99,
+            )
+            if H_est is not None and mask_h is not None and np.all(np.isfinite(H_est)):
+                H = H_est
+                inlier_ratio = float(mask_h.mean())
+        except cv2.error:
+            pass
 
-        F_est, mask_f = cv2.findFundamentalMat(
-            pts1,
-            pts2,
-            method=cv2.FM_RANSAC,
-            ransacReprojThreshold=epipolar_thresh,
-            confidence=0.99,
-            maxIters=1000,
-        )
-        if F_est is not None and F_est.shape == (3, 3) and mask_f is not None and np.all(np.isfinite(F_est)):
-            epi_inlier_ratio = float(mask_f.mean())
-            epi_res = compute_sampson_error_field(flow, F_est)
+        # Guard OpenCV 4.13 assertion in findFundamentalMat on degenerate/near-zero flow
+        if float(np.std(dx[valid]) + np.std(dy[valid])) > 1e-3:
+            try:
+                F_est, mask_f = cv2.findFundamentalMat(
+                    pts1,
+                    pts2,
+                    method=cv2.FM_RANSAC,
+                    ransacReprojThreshold=epipolar_thresh,
+                    confidence=0.99,
+                    maxIters=1000,
+                )
+                if F_est is not None and F_est.shape == (3, 3) and mask_f is not None and np.all(np.isfinite(F_est)):
+                    epi_inlier_ratio = float(mask_f.mean())
+                    epi_res = compute_sampson_error_field(flow, F_est)
+            except cv2.error:
+                pass
+        else:
+            # Degenerate zero/pure-translation flow: all points already satisfy background consensus
+            epi_inlier_ratio = 1.0
 
     # Zero out masked ego-bike bottom strip for visualization & sector scoring
     median_res[~ego_mask] = 0.0
