@@ -30,6 +30,7 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] Reframed project objective around **multi-axis helmet-cam + unstructured Indian mixed traffic** ([docs/task_definition.md](docs/task_definition.md)).
 - [x] Prototyped **8-DoF RANSAC homography ego-motion compensation** ([ego_motion_compensation.md](docs/experiments/ego_motion_compensation.md)): up to `+93%` background suppression on head turns & `+72%` vs `+14%` (median) on speed-breaker pitch.
 - [x] Added **Fundamental-matrix epipolar Sampson residual** + **ego-bike mask** (`bump_morning`: `16.49 px` homography → `0.62 px` epipolar) and **leak-free ride-date-grouped splits** (`data/create_grouped_splits.py`: `0` date overlap across `75` dates, `4,270` valid clips).
+- [x] Benchmarked **Farneback vs. PyrLK vs. RAFT-Small vs. RAFT-Large** ([flow_backend_comparison.md](docs/experiments/flow_backend_comparison.md)): `RAFT-Small` is **`2.6×` faster** (`60.6 FPS`) with **`-39%` to `-40%` night warp error**, while `PyrLK` matches ego-motion consensus at **`190.7 FPS` on CPU**.
 
 ---
 
