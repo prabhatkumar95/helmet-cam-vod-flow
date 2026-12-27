@@ -27,6 +27,8 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] Define baseline model architecture for VOD (`VODFusionModel` using YOLOv8n P5 backbone + `FlowEncoder`).
 - [x] Initialize training & evaluation pipeline (`train.py`, `evaluate.py`, YOLOv8n VRU pseudo-labeling; 2-epoch smoke test **0.8657 F1 / 0.9121 AUC**).
 - [x] Completed controlled 10-epoch ablation (`ablation_100_stride10_flow` vs `rgb`): RGB-only (**0.8745 F1 / 0.9347 AUC**) outperformed raw Farneback flow (**0.8731 F1 / 0.9163 AUC**); both overfit after ep 1–2 on 69 videos.
+- [x] Reframed project objective around **multi-axis helmet-cam + unstructured Indian mixed traffic** ([docs/task_definition.md](docs/task_definition.md)).
+- [x] Prototyped **8-DoF RANSAC homography ego-motion compensation** ([ego_motion_compensation.md](docs/experiments/ego_motion_compensation.md)): up to `+93%` background suppression on head turns & `+72%` vs `+14%` (median) on speed-breaker pitch.
 
 ---
 
