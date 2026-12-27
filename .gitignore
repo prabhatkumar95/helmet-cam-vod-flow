@@ -3,6 +3,7 @@ data/video_stats.csv
 data/dataset_splits/
 data/cache/
 /media/
+/mnt/Data/
 
 # Videos and Images (Strict Privacy)
 *.mp4
@@ -22,11 +23,12 @@ data/cache/
 *.pt
 *.pth
 *.bin
-optical_flow/vod/weights/
+weights/
 
 # Experiment Logs and Temporary Files
-optical_flow/vod/runs/
+runs/
 .ipynb_checkpoints/
+.pytest_cache/
 *.log
 
 # Python Environment
@@ -34,11 +36,16 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+*.egg-info/
 .venv/
 env/
 venv/
 .env
 
-# OS Files
+# IDE & OS Files
+.vscode/
+.idea/
+*.swp
+*.swo
 .DS_Store
 Thumbs.db

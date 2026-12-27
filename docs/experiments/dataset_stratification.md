@@ -33,4 +33,4 @@ The goal was to select a representative subset of 100 videos from the full 4283-
 
 ## Artifacts
 - **Statistics**: `data/dataset_splits/selected_dataset_stats.csv`
-- **EDA Notebook**: `optical_flow/vod/notebooks/eda/video_stats_analysis.ipynb`
+- **EDA Notebook**: `notebooks/eda/video_stats_analysis.ipynb`

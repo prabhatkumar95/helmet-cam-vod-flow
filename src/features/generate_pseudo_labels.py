@@ -111,7 +111,7 @@ def main():
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
-    project_root = Path(__file__).parents[4]
+    project_root = Path(__file__).resolve().parents[2]
     cache_root = project_root / "data" / "cache" / args.subset
     weights_path = Path(args.weights) if args.weights else project_root / "data" / "yolov8n.pt"
 

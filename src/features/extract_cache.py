@@ -135,7 +135,7 @@ def main():
     parser.add_argument("--workers", type=int, default=1, help="Number of parallel worker processes.")
     args = parser.parse_args()
 
-    project_root = Path(__file__).parents[4] # Adjust based on src/features/ location
+    project_root = Path(__file__).resolve().parents[2]
     split_root = project_root / "data" / "dataset_splits" / args.subset
     cache_root = project_root / "data" / "cache" / args.subset
     

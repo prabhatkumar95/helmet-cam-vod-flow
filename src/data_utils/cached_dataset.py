@@ -151,7 +151,7 @@ class CachedVODDataset(Dataset):
 if __name__ == "__main__":
     import torchvision.transforms as T
 
-    project_root = Path(__file__).parents[4]
+    project_root = Path(__file__).resolve().parents[2]
     cache_path = project_root / "data" / "cache"
     if cache_path.exists():
         ds = CachedVODDataset(

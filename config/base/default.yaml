@@ -2,10 +2,10 @@
 experiment_name: "vod_fusion_baseline_100"
 
 paths:
-  data_dir: "../../data"
-  cache_dir: "../../data/cache"
-  splits_dir: "../../data/dataset_splits"
-  yolo_weights: "../../data/yolov8n.pt"
+  data_dir: "./data"
+  cache_dir: "./data/cache"
+  splits_dir: "./data/dataset_splits"
+  yolo_weights: "./data/yolov8n.pt"
   weights_dir: "./weights"
   runs_dir: "./runs"
 
@@ -20,7 +20,7 @@ data:
 
 model:
   name: "vod_fusion"
-  yolo_model: "../../data/yolov8n.pt"
+  yolo_model: "./data/yolov8n.pt"
   num_classes: 2 # 0: safe, 1: vulnerable road user present
   freeze_backbone: true
   dropout: 0.2

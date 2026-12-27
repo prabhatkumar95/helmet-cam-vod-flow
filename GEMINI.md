@@ -3,24 +3,20 @@
 The primary objective of this workspace is to explore, implement, and experiment with Vulnerable Object Detection from helmet cam videos. The workflow emphasizes rapid prototyping, visualization, optical flow analysis (e.g., Farneback), and utilizing vision models like YOLO.
 
 ## Workspace Structure
-- **`data/`**: Scripts for dataset analysis, chunking, splitting, and extracting statistics from raw videos.
-- **`optical_flow/vod/`**: The main codebase for VOD models and experiments.
-  - `docs/`: Hierarchical documentation hub.
-    - `overview.md`: High-level project summary and architectural goals (Level 1).
-    - `experiments/`: Experiment logs, hypotheses, and recorded learnings (Level 2).
-  - `config/`: Configuration management.
-    - `base/`: Default hyperparameters.
-    - `experiments/`: Frozen, run-specific YAMLs (Level 3).
-  - `notebooks/`: Segmented by intent: `eda/` (data), `prototypes/` (scratchpads), `analysis/` (evaluation).
-  - `src/`: Modular package (`data_utils`, `features`, `models`, `training`, `evaluation`, `visualization`, `utils`).
-  - `scripts/`: Bash scripts for batch processing and environment setup.
-  - `weights/` & `runs/`: Directories for model checkpoints and logs (Ignored by Git).
+Self-contained repository (`helmet-cam-vod-flow/`):
+- **`data/`**: Scripts for dataset analysis, chunking, splitting, and extracting statistics from raw videos (large assets gitignored).
+- **`docs/`**: Hierarchical documentation hub (`overview.md`, `experiments/`).
+- **`config/`**: Configuration management (`base/`, `experiments/`).
+- **`notebooks/`**: Segmented by intent: `eda/` (data), `prototypes/` (scratchpads), `analysis/` (evaluation).
+- **`src/`**: Modular package (`data_utils`, `features`, `models`, `training`, `evaluation`, `visualization`, `utils`).
+- **`scripts/`**: Bash scripts for batch processing and environment setup.
+- **`weights/` & `runs/`**: Directories for model checkpoints and logs (ignored by Git).
 
 ---
 
 ## Agent Rules
 
-- **Context Placement:** When creating or modifying code for models, data loading, or training, ensure it is placed within the appropriate module under `optical_flow/vod/src/`. Do not clutter the project root or the `data/` folder with core model logic.
+- **Context Placement:** When creating or modifying code for models, data loading, or training, ensure it is placed within the appropriate module under `src/`. Do not clutter the project root or the `data/` folder with core model logic.
 - **Git Hygiene:** Never stage or commit model weights, large dataset CSVs (like `video_stats.csv`), or TensorBoard logs. Respect existing `.gitignore` configurations for `weights/` and `runs/`.
 - **Proactive Validation:** Always check if configured data paths exist before initiating processing or training runs, as datasets are typically large and stored externally.
 - **Environment Awareness:** The project relies on Python, PyTorch, OpenCV, and Ultralytics YOLO. Assume environments are managed via `conda` or `venv` and check for the availability of dependencies before running code.
@@ -29,16 +25,16 @@ The primary objective of this workspace is to explore, implement, and experiment
 
 ## Code Rules
 
-- **Modularity & Separation of Concerns:** Adhere to the established directory structure. Keep the core model and training logic inside `optical_flow/vod/src/` logically separated.
-- **Experimentation vs Production:** Use `optical_flow/vod/notebooks/` exclusively for rough prototyping, data exploration, and visual debugging. Any stable, reusable logic must be migrated to the `src/` modules.
-- **Configuration Management:** Use YAML configurations in `optical_flow/vod/config/` for managing hyperparameters and paths rather than hardcoding them in scripts.
+- **Modularity & Separation of Concerns:** Adhere to the established directory structure. Keep the core model and training logic inside `src/` logically separated.
+- **Experimentation vs Production:** Use `notebooks/` exclusively for rough prototyping, data exploration, and visual debugging. Any stable, reusable logic must be migrated to the `src/` modules.
+- **Configuration Management:** Use YAML configurations in `config/` for managing hyperparameters and paths rather than hardcoding them in scripts.
 - **Idiomatic Python:** Follow clean, explicit, and type-safe Python practices. Utilize appropriate error handling when processing large datasets or reading video files.
 
 ---
 
 ## Data Rules
 
-- **External Data Paths:** Raw datasets are large and often located outside the main repository (e.g., `/media/prabhat-kumar/...`). Always rely on absolute paths or configuration files to reference these external datasets.
+- **External Data Paths:** Raw datasets are large and often located outside the main repository (e.g., `/mnt/Data/...`). Always rely on absolute paths or configuration files to reference these external datasets.
 - **Batch Processing & Resumption:** Data analysis scripts (e.g., processing video frames) must include chunking, periodic saving, and resumption mechanisms to prevent data loss on failure (as demonstrated in `analyze_videos.py`).
 - **Standardized Preprocessing:** Apply consistent preprocessing steps. For example, resize frames (e.g., to 640x480) for faster processing with OpenCV/YOLO, and use standard frame sampling intervals when computing optical flow.
 

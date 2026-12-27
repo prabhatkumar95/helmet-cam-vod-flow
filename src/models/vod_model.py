@@ -47,7 +47,7 @@ class VODFusionModel(nn.Module):
         self.use_optical_flow = use_optical_flow
 
         if yolo_model_name is None:
-            default_weights = Path(__file__).parents[4] / "data" / "yolov8n.pt"
+            default_weights = Path(__file__).resolve().parents[2] / "data" / "yolov8n.pt"
             yolo_model_name = str(default_weights) if default_weights.exists() else "yolov8n.pt"
 
         # YOLOv8 DetectionModel stores backbone layers in .model[:10] (ends at SPPF, P5)

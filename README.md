@@ -25,30 +25,35 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] Implement robust Optical Flow feature extraction and caching pipeline (subset `100` complete: 99 valid videos, 86,525 frame/flow pairs).
 - [x] Implement `CachedVODDataset` for efficient PyTorch data loading.
 - [x] Define baseline model architecture for VOD (`VODFusionModel` using YOLOv8n P5 backbone + `FlowEncoder`).
-- [x] Initialize training & evaluation pipeline (`train.py`, `evaluate.py`, YOLOv8n VRU pseudo-labeling; 2-epoch smoke test achieved **0.8657 F1 / 0.9121 AUC** on test @ stride 30).
+- [x] Initialize training & evaluation pipeline (`train.py`, `evaluate.py`, YOLOv8n VRU pseudo-labeling; 2-epoch smoke test **0.8657 F1 / 0.9121 AUC**).
+- [x] Completed controlled 10-epoch ablation (`ablation_100_stride10_flow` vs `rgb`): RGB-only (**0.8745 F1 / 0.9347 AUC**) outperformed raw Farneback flow (**0.8731 F1 / 0.9163 AUC**); both overfit after ep 1–2 on 69 videos.
 
 ---
 
 ## 📂 Project Structure
 
-- **`data/`**: Scripts for video analysis, statistics extraction, and dataset splitting.
-- **`optical_flow/vod/`**: Core VOD research and development.
-  - `src/`: Modular source code (features, models, training, visualization).
-  - `docs/`: Hierarchical documentation (High-level overviews to granular experiment logs).
-  - `config/`: Centralized hyperparameter and path management.
-  - `notebooks/`: Exploratory Data Analysis and rapid prototyping scratchpads.
-- **`GEMINI.md`**: Project-specific agent rules and engineering standards.
+- **`data/`**: Video analysis/splitting scripts (`analyze_videos.py`, `create_splits.py`), `environment.yml`, and gitignored large assets (`video_stats.csv`, `dataset_splits/`, `cache/`, `yolov8n.pt`).
+- **`src/`**: Modular Python package (`data_utils`, `features`, `models`, `training`, `evaluation`, `visualization`, `utils`).
+- **`config/`**: Centralized YAML configurations (`base/default.yaml`, `experiments/`).
+- **`docs/`**: Hierarchical documentation (`overview.md`, `experiments/`).
+- **`notebooks/`**: Exploratory Data Analysis (`eda/`), prototypes (`prototypes/`), and evaluation (`analysis/`).
+- **`scripts/`**: Batch processing and automation scripts.
+- **`weights/` & `runs/`**: Model checkpoints and experiment logs (ignored by Git).
+- **`GEMINI.md`**: Project-specific engineering and documentation rules.
 
 ---
 
 ## 🗺️ Future Plans
-1. **Feature Engineering**: Develop a specialized pipeline for extracting and caching Optical Flow features for the stratified subsets.
-2. **Baseline Development**: Train an initial VOD model using the 100-video subset to establish a performance baseline.
-3. **Scaling**: Incrementally scale training to the 500-video subset and finally the full dataset.
-4. **Visualization**: Create an interactive dashboard for visualizing model predictions overlaid with optical flow vectors.
+1. **Task Reframing (Indian Mixed Traffic + Multi-Axis Helmet Cam)**: Define a non-lane, class-agnostic dynamic hazard / ego-compensated motion task in `docs/task_definition.md`.
+2. **Leak-Free Splitting**: Switch `data/create_splits.py` to group by ride date (`75` unique dates) instead of individual clips.
+3. **Ego-Motion Compensation**: Prototype RANSAC homography / rotation-compensated residual flow on steady day, night glare, high shake, and dense mixed-traffic clips.
+4. **Gold Stress-Test Set**: Curate a small human-verified evaluation set across hard Indian-road slices.
 
 ---
 
 ## 🛠️ Getting Started
-*Detailed setup instructions coming soon.* 
+```bash
+conda activate helmet_cam_data   # or: make setup
+python src/training/train.py --config config/base/default.yaml
+```
 Refer to `GEMINI.md` for workspace standards.
