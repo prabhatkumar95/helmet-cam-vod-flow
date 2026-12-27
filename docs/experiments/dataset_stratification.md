@@ -34,3 +34,15 @@ The goal was to select a representative subset of 100 videos from the full 4283-
 ## Artifacts
 - **Statistics**: `data/dataset_splits/selected_dataset_stats.csv`
 - **EDA Notebook**: `notebooks/eda/video_stats_analysis.ipynb`
+
+---
+
+## Update (2026-12-27): Leak-Free Ride-Date-Grouped Split
+Audit of the initial `100` clip split found **`10 / 14` val dates** and **`13 / 16` test dates** also appeared in `train` (`6` shared between `val` and `test`), allowing same-commute leakage.
+
+- **Script**: [create_grouped_splits.py](../../data/create_grouped_splits.py) (`seed=42`, drops `13` corrupt all-zero rows, uses recording-hour `light_cond`, annealed swap balancing across clip count & night share).
+- **Outputs**: `data/dataset_splits/grouped/all/{train,val,test,full_stats}.csv` + `split_summary.json` (gitignored, zero `.mp4` copies).
+- **Result (`4,270` valid clips, `75` unique ride dates, `0` overlap)**:
+  - **Train**: `2,999` clips (`53` dates, `470` night / `470` twilight / `2,059` day)
+  - **Val**: `635` clips (`11` dates, `100` night / `18` twilight / `517` day)
+  - **Test**: `636` clips (`11` dates, `101` night / `82` twilight / `453` day)

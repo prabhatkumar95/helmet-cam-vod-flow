@@ -29,3 +29,32 @@ Test whether **8-DoF RANSAC homography** ego-motion compensation isolates indepe
    - **Fix**: Move beyond single planar homography to **epipolar / fundamental-matrix gating, dual-plane (road + background), or depth-aware ego-flow** (using monocular depth).
 3. **Ego-vehicle self-masking needed**: The rider's own handlebar/mirror appears at the bottom edge of frames and caused both spurious residual flow and a false YOLOv8n detection (`moto 0.45`).
 4. **Lighting-bucket bug discovered**: Median-splitting `avg_brightness` (~`111.8`) mislabels shaded/overcast morning rides as `night_or_dark`. Switch to an explicit brightness threshold (and/or frame timestamp sanity check) before building the `night_glare` stress slice.
+
+---
+
+## Iteration 2: Fundamental-Matrix Epipolar Sampson Residual + Ego-Bike Mask
+**Date**: 2026-12-27
+
+Added vectorized **Sampson epipolar error** (`cv2.findFundamentalMat(..., FM_RANSAC)`) + bottom-12% **ego-bike self-mask** to [ego_motion_comp.py](../../src/features/ego_motion_comp.py) and tested on 4 clips including a **true night clip** (`14-Sep-2024 05:44 AM`, `avg_brightness=43.0`).
+- **Output**: `runs/ego_comp_demo/ego_comp_epipolar_grid.png` and `runs/ego_comp_demo/summary_epipolar.json` (gitignored).
+
+### Quantitative Results (30-pair average per clip)
+| Clip | Raw Median Flow | Median (2-DoF) | Homography (8-DoF) | Epipolar Sampson |
+| :--- | ---: | ---: | ---: | ---: |
+| `head_turn_day` (`h=08`, `br=112.9`) | 1.47 px | 0.40 px | 0.25 px (`inl=0.84`) | **0.17 px (`inl=0.93`)** |
+| `high_parallax_day` (`h=15`, `br=121.1`) | 9.37 px | 7.41 px | 5.32 px (`inl=0.42`) | **0.66 px (`inl=0.69`)** |
+| `bump_morning` (`h=08`, `br=105.5`) | 5.62 px | 4.41 px | 2.69 px (`inl=0.55`) | **0.46 px (`inl=0.77`)** |
+| `true_night` (`h=05`, `br=43.0`) | 0.38 px | 0.37 px | 0.46 px (`inl=0.75`) | **0.22 px (`inl=0.86`)** |
+
+### Key Learnings
+1. **Homography and Epipolar are complementary**:
+   - On **speed-breaker / 3D parallax** (`bump_morning f=377`), Homography collapsed (`16.84 → 16.49 px`, `inl=0.31`), while **Epipolar dropped to `0.62 px` (`+96%`, `inl=0.70`)**.
+   - On **pure head turns** (`head_turn_day f=609`, `pan=+17.1 px`), **Homography** cleanly isolates the moving yellow auto-rickshaw missed by YOLO, whereas **Epipolar** suffers classic pure-rotation degeneracy (suppressing almost everything).
+2. **Ego-mask tuning**: At 12%, the rider's own handlebar/mirror still pokes into the bottom-center during bumps (`bump_morning f=377`) and caused a false `person 0.36` YOLO box on `true_night f=261`. Increase/customize mask height per camera mount.
+3. **Farneback failure limits**: Farneback breaks on `>25 px` close curb motion (`high_parallax_day f=667`) and headlight-cone flicker (`true_night f=261`) — strong motivation to test a learned flow model (`RAFT`/`NeuFlow`) or sparse tracking on hard clips.
+
+### True-Night Brightness Audit (`data/video_stats.csv`, `4,270` valid clips)
+- `night` (`19–05`): `671` clips (`15.7%`), brightness `p25=59.0`, `median=67.9`, `p75=75.2`, `max=103.3`.
+- `twilight` (`06, 18`): `570` clips (`13.3%`), brightness `p25=78.9`, `median=96.8`, `p75=108.3`, `max=132.5`.
+- `day` (`07–17`): `3,029` clips (`70.9%`), brightness `p25=108.1`, `median=116.6`, `p75=121.9`, `max=175.9`.
+- Old median split (`< 111.8`) mislabeled `2,132` clips (`49.9%`) as night/dark (only `31.5%` were actual hours `19–05`). Using recording hour directly (with `avg_brightness < 70` fallback) fixes this in [create_grouped_splits.py](../../data/create_grouped_splits.py).

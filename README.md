@@ -29,6 +29,7 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] Completed controlled 10-epoch ablation (`ablation_100_stride10_flow` vs `rgb`): RGB-only (**0.8745 F1 / 0.9347 AUC**) outperformed raw Farneback flow (**0.8731 F1 / 0.9163 AUC**); both overfit after ep 1–2 on 69 videos.
 - [x] Reframed project objective around **multi-axis helmet-cam + unstructured Indian mixed traffic** ([docs/task_definition.md](docs/task_definition.md)).
 - [x] Prototyped **8-DoF RANSAC homography ego-motion compensation** ([ego_motion_compensation.md](docs/experiments/ego_motion_compensation.md)): up to `+93%` background suppression on head turns & `+72%` vs `+14%` (median) on speed-breaker pitch.
+- [x] Added **Fundamental-matrix epipolar Sampson residual** + **ego-bike mask** (`bump_morning`: `16.49 px` homography → `0.62 px` epipolar) and **leak-free ride-date-grouped splits** (`data/create_grouped_splits.py`: `0` date overlap across `75` dates, `4,270` valid clips).
 
 ---
 
