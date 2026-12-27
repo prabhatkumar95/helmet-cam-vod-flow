@@ -1,28 +1,41 @@
 # Default Experiment Configuration
-experiment_name: "vod_baseline"
+experiment_name: "vod_fusion_baseline_100"
 
 paths:
-  # Assuming data is in the parent directory
-  data_dir: "../data"
+  data_dir: "../../data"
+  cache_dir: "../../data/cache"
+  splits_dir: "../../data/dataset_splits"
+  yolo_weights: "../../data/yolov8n.pt"
   weights_dir: "./weights"
   runs_dir: "./runs"
 
+data:
+  subset: "100"
+  image_size: [640, 640] # [H, W]
+  frame_stride: 1
+  num_workers: 4
+  label_file: "labels_yolov8n.json"
+  vru_classes: [0, 1, 3] # COCO: person, bicycle, motorcycle
+  pseudo_label_conf: 0.35
+
 model:
-  name: "custom_resnet"
-  pretrained: true
-  num_classes: 2 # e.g., safe, vulnerable
+  name: "vod_fusion"
+  yolo_model: "../../data/yolov8n.pt"
+  num_classes: 2 # 0: safe, 1: vulnerable road user present
+  freeze_backbone: true
+  dropout: 0.2
 
 training:
   batch_size: 16
-  num_epochs: 50
+  num_epochs: 10
   learning_rate: 0.001
-  optimizer: "adam"
+  optimizer: "adamw"
   weight_decay: 0.0001
-  
+  amp: true
+  seed: 42
+  save_every_epoch: true
+
 features:
   use_optical_flow: true
-  flow_method: "raft" # or "flownet", "lucas_kanade"
-  
-augmentation:
-  resize: [224, 224]
-  horizontal_flip_prob: 0.5
+  flow_method: "farneback"
+  flow_size: [480, 640] # [H, W] stored in cache

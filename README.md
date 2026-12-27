@@ -24,8 +24,8 @@ This repository manages the entire lifecycle of the project—from large-scale d
 ### 🧠 Model & Features
 - [x] Implement robust Optical Flow feature extraction and caching pipeline (subset `100` complete: 99 valid videos, 86,525 frame/flow pairs).
 - [x] Implement `CachedVODDataset` for efficient PyTorch data loading.
-- [ ] Define baseline model architecture for VOD (Initial Fusion Model drafted).
-- [ ] Initialize training pipeline.
+- [x] Define baseline model architecture for VOD (`VODFusionModel` using YOLOv8n P5 backbone + `FlowEncoder`).
+- [x] Initialize training & evaluation pipeline (`train.py`, `evaluate.py`, YOLOv8n VRU pseudo-labeling; 2-epoch smoke test achieved **0.8657 F1 / 0.9121 AUC** on test @ stride 30).
 
 ---
 
