@@ -36,6 +36,7 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] Evaluated **5×2 sector-hazard baseline + E2E latency** on `20` held-out `test` clips ([sector_hazard_baseline.md](docs/experiments/sector_hazard_baseline.md)): alert rate **`70.2% → 6.0%`** (`-91.5%`), **`47.55 ms` mean (`21.0 FPS` E2E)**, **`32/32` unit tests passing**.
 - [x] Ran **SOTA pre-annotation (`yolo11x` + open-vocab `yolov8x-worldv2`)** on `300` held-out `test` frames ([sota_preannotation.md](docs/experiments/sota_preannotation.md)): **`+40.6%` boxes** (`+62%` at night!) and **`201` non-COCO Indian-road actors** (`tuk tuk`, `auto rickshaw`, `handcart`, `dog`, `e-rickshaw`).
 - [x] Fused clean silver manifest (`4,476` boxes, `165` `auto_rickshaw`, **`128` mislabeled COCO overrides**; **`35/35` unit tests**) + exported `verify_sheet.csv` & 20-clip contact sheet; confirmed static-box occupancy ≠ dynamic hazard (`AUC=0.470`, motivating human-verified dynamic hazard labels).
+- [x] Completed **rider-attention CVAT pilots + `GazeAhead` temporal overlays + pavement-seam road-forward cue** ([rider_attention_cvat.md](docs/experiments/rider_attention_cvat.md)): `GazeAhead` beat frame center on `3/4` blind primary points (`15.9%` vs `20.4%` diag error); assisted batch (`n=5`): `1` accepted, `3` moved, `1` confirmed without moving; road cue shifted straight-stretch corridor mass by `+0.97 pp` (`16.1 px` median peak shift).
 
 ---
 

@@ -14,20 +14,23 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
   - `evaluation/`: Metrics and condition-breakdown evaluation.
   - `visualization/`: Tools for overlaying results on video.
 
-## Current Status (2026-12-27)
+## Current Status (2026-12-28)
 - **Repository**: Consolidated into standalone `helmet-cam-vod-flow/` and synced with `origin/main`.
 - **Task Reframing**: Shifted from circular static `YOLOv8n` presence classification to **multi-axis ego-compensated, class-agnostic dynamic hazard estimation for unstructured Indian mixed traffic** ([task_definition.md](task_definition.md)).
 - **Leak-Free Data Splits**: Built deterministic **ride-date-grouped splits** (`data/create_grouped_splits.py`: `4,270` valid clips, `75` dates, `0` date overlap across train/val/test).
 - **Flow Backend Benchmark**: On `40` hard Indian clips, **`RAFT-Small`** beats Farneback in both speed (`60.6` vs `23.7 FPS`, **`2.6×` faster**) and night accuracy (**`-39%` to `-40%` warp MAE**), while **`Sparse PyrLK`** matches ego-motion consensus at **`190.7 FPS` on CPU** ([flow_backend_comparison.md](experiments/flow_backend_comparison.md)).
 - **70-Hour Disk-Free Mining**: Scanned `4,268 / 4,270` clips via `PyrLK` and refined the top `100` active on-road stress clips via GPU `RAFT-Small` in `35m 09s` with `0 GB` extra video cache ([full_corpus_mining.md](experiments/full_corpus_mining.md)).
-- **Tests**: `26 / 26` unit tests passing (`python -m unittest discover -s tests`).
+- **5×2 Sector Baseline & SOTA Silver Labels**: Alert rate cut **`70.2% → 6.0%`** (`21.0 FPS` E2E, [sector_hazard_baseline.md](experiments/sector_hazard_baseline.md)); fused `yolo11x + yoloworld_x` (`4,476` boxes, `165` `auto_rickshaw`, **`128` COCO overrides**, [sota_preannotation.md](experiments/sota_preannotation.md)); confirmed static-box occupancy ≠ dynamic hazard (`AUC=0.470`).
+- **Rider-Attention CVAT & Road-Reference Pilots**: Completed blind (`n=5`) + `GazeAhead` assisted (`n=5`) CVAT reviews, rendered temporal heatmap overlays, and tested a pavement-seam road-forward cue (`+0.97 pp` corridor mass, `16.1 px` median peak shift — [rider_attention_cvat.md](experiments/rider_attention_cvat.md)).
+- **Tests**: `35 / 35` unit tests passing (`python -m unittest discover -s tests`).
 
 ## Next Steps on Resume
 1. ~~Render a fresh **`RAFT-Small` + `PyrLK` portfolio demo video** using the top mined on-road clips (fix header banner `fontScale` from `0.62` → `0.50`).~~ *(Done 2026-12-28: `54.4 FPS` combined, `30.0s` MP4.)*
 2. ~~Switch `severe_shake_or_bump` detection in `src/features/ego_motion_comp.py` to **temporal jerk** (`|tilt_t - tilt_{t-1}|`) to separate real potholes from camera mount pitch.~~ *(Done 2026-12-28: bump flags dropped `51.6% → 8.2%`, `-84%` false alarms; `28/28` tests passing.)*
-3. Curate a small **gold human-verified test slice** from the `20` held-out `test` candidates in `runs/full_mining/raft_refined_candidates.json` (zero date leakage) to calibrate hazard thresholds via PR/ROC curves.
+3. Fill in `verified_hazard_sectors` in `runs/gold_preannotations/verify_sheet.csv` (20 held-out `test` clips, zero date leakage) and/or expand temporal attention span reviews in CVAT to calibrate thresholds on true dynamic-hazard / attention labels.
 4. ~~Build and evaluate the **5×2 sector-hazard baseline** + end-to-end latency report.~~ *(Done 2026-12-28: `70.2% → 6.0%` alert rate, `21.0 FPS` end-to-end; `32/32` tests passing — [sector_hazard_baseline.md](experiments/sector_hazard_baseline.md).)*
 5. Optimize `ego_comp_and_sectors` (`23.6 ms`, 50% of runtime) by moving Sampson computation to GPU or reusing `PyrLK` `H/F` (projected `21 → ~38+ FPS`).
+6. Record a short parked calibration clip (facing a distant eye-height landmark) if reusing the helmet mount for future calibrated attention overlays.
 
 ## Key Links
 - [Task Definition](task_definition.md): Multi-axis helmet-cam + Indian mixed-traffic I/O spec.
@@ -36,5 +39,8 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - [Ego-Motion Compensation Prototype](experiments/ego_motion_compensation.md): 8-DoF RANSAC homography & epipolar Sampson findings.
 - [Flow Backend Comparison](experiments/flow_backend_comparison.md): Farneback vs. PyrLK vs. RAFT-Small/Large benchmark.
 - [Full 70-Hour Corpus Mining Log](experiments/full_corpus_mining.md): Telemetry across `4,268` clips and `100` RAFT-refined candidates.
+- [Sector-Hazard Baseline & Latency](experiments/sector_hazard_baseline.md): Alert-rate suppression and E2E latency on held-out test clips.
+- [SOTA Pre-Annotation & Fusion](experiments/sota_preannotation.md): `yolo11x` + `yolov8x-worldv2` comparison, silver fusion, and static-box ROC sweep.
+- [Rider-Attention CVAT & Road Reference](experiments/rider_attention_cvat.md): Blind/assisted CVAT pilots, `GazeAhead` temporal overlays, and pavement-seam cue comparison.
 - [Base Configurations](../config/base/default.yaml): Default hyperparameters and paths.
 - [Project Rules](../GEMINI.md): Core mandates for the workspace.
