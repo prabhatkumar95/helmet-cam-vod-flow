@@ -74,6 +74,7 @@ def analyze_pyrlk_pair(
     gray2: np.ndarray,
     ego_mask: np.ndarray,
     max_corners: int = 300,
+    return_H: bool = False,
 ) -> Optional[Dict]:
     """Run Sparse PyrLK + RANSAC H and F on one (gray_t, gray_{t+dt}) pair."""
     feat_mask = ego_mask.astype(np.uint8) * 255
@@ -145,7 +146,7 @@ def analyze_pyrlk_pair(
         f_inl = 1.0
 
     flag = classify_disturbance(pan_px, tilt_px, roll_deg, h_inl, f_inl)
-    return {
+    out = {
         "raw_mag": raw_med,
         "pan_px": pan_px,
         "tilt_px": tilt_px,
@@ -157,6 +158,9 @@ def analyze_pyrlk_pair(
         "flag": flag,
         "n_pts": int(len(pts1)),
     }
+    if return_H:
+        out["H"] = H
+    return out
 
 
 def _stage1_worker(args: Tuple[Dict, int, int, float]) -> Dict:

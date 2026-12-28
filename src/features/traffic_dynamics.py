@@ -134,6 +134,37 @@ class TrackBuffer:
     def trail_xy(self, track_id: int) -> List[Tuple[float, float]]:
         return [(item[1], item[2]) for item in self.tracks.get(int(track_id), [])]
 
+    def apply_ego_shift(self, dx: float, dy: float) -> None:
+        """Shift all stored historical positions by (dx, dy) from prev -> curr image frame."""
+        dx_f, dy_f = float(dx), float(dy)
+        if not (np.isfinite(dx_f) and np.isfinite(dy_f)):
+            return
+        for tid, hist in self.tracks.items():
+            self.tracks[tid] = [(t, cx + dx_f, cy + dy_f, area, cname) for (t, cx, cy, area, cname) in hist]
+
+    def apply_ego_homography(self, H: np.ndarray) -> None:
+        """
+        Warp all stored historical positions from prev -> curr image coordinates using a
+        3x3 RANSAC homography H so camera pan/tilt/roll is removed from track trails and velocity.
+        """
+        H_arr = np.asarray(H, dtype=np.float64)
+        if H_arr.shape != (3, 3) or not np.all(np.isfinite(H_arr)):
+            return
+        for tid, hist in self.tracks.items():
+            warped = []
+            for t, cx, cy, area, cname in hist:
+                denom = H_arr[2, 0] * cx + H_arr[2, 1] * cy + H_arr[2, 2]
+                if abs(denom) <= 1e-6:
+                    warped.append((t, cx, cy, area, cname))
+                    continue
+                nx = (H_arr[0, 0] * cx + H_arr[0, 1] * cy + H_arr[0, 2]) / denom
+                ny = (H_arr[1, 0] * cx + H_arr[1, 1] * cy + H_arr[1, 2]) / denom
+                if np.isfinite(nx) and np.isfinite(ny):
+                    warped.append((t, float(nx), float(ny), area, cname))
+                else:
+                    warped.append((t, cx, cy, area, cname))
+            self.tracks[tid] = warped
+
 
 def classify_track_trend(
     track_id: int,

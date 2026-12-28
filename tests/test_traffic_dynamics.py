@@ -125,6 +125,136 @@ class TestTrackBuffer(unittest.TestCase):
         self.assertEqual(times, [1.0])  # t=0.0 pruned, t=1.0 kept
 
 
+class TestTrackBufferEgoComp(unittest.TestCase):
+    """Tests for TrackBuffer camera-ego compensation: apply_ego_shift / apply_ego_homography."""
+
+    # Reference geometry built by _buffer():
+    #   track 1 "car": centers (100, 50) at t=0.0 and (110, 60) at t=0.5, area 1600 each
+    #   track 2 "person": center (40, 20) at t=0.25, area 400
+
+    def _buffer(self):
+        """Two tracks with known positions, areas and labels for shift/warp assertions."""
+        buf = TrackBuffer(max_age_s=5.0)
+        buf.update(1, 0.0, (80.0, 30.0, 120.0, 70.0), "car")
+        buf.update(1, 0.5, (90.0, 40.0, 130.0, 80.0), "car")
+        buf.update(2, 0.25, (30.0, 10.0, 50.0, 30.0), "person")
+        return buf
+
+    def _untouched(self):
+        """Expected tracks dict matching the unmodified _buffer() state."""
+        return {
+            1: [(0.0, 100.0, 50.0, 1600.0, "car"), (0.5, 110.0, 60.0, 1600.0, "car")],
+            2: [(0.25, 40.0, 20.0, 400.0, "person")],
+        }
+
+    def _assert_matches(self, buf, expected):
+        """Assert buf.tracks equals expected: {tid: [(t_s, cx, cy, area, cls_name), ...]}."""
+        self.assertEqual(sorted(buf.tracks.keys()), sorted(expected.keys()))
+        for tid, exp_hist in expected.items():
+            got = buf.tracks[tid]
+            self.assertEqual(len(got), len(exp_hist))
+            for (t_g, cx_g, cy_g, a_g, c_g), (t_e, cx_e, cy_e, a_e, c_e) in zip(got, exp_hist):
+                self.assertAlmostEqual(t_g, t_e)
+                self.assertAlmostEqual(cx_g, cx_e)
+                self.assertAlmostEqual(cy_g, cy_e)
+                self.assertAlmostEqual(a_g, a_e)
+                self.assertEqual(c_g, c_e)
+
+    def test_apply_ego_shift_moves_all_points_and_preserves_metadata(self):
+        """apply_ego_shift(dx, dy) translates every stored (cx, cy) while t_s, area, cls_name survive."""
+        buf = self._buffer()
+        buf.apply_ego_shift(-10.0, 5.0)
+        self._assert_matches(buf, {
+            1: [(0.0, 90.0, 55.0, 1600.0, "car"), (0.5, 100.0, 65.0, 1600.0, "car")],
+            2: [(0.25, 30.0, 25.0, 400.0, "person")],
+        })
+        # Spot-check the public trail view too
+        self.assertEqual(buf.trail_xy(1), [(90.0, 55.0), (100.0, 65.0)])
+        self.assertEqual(buf.trail_xy(2), [(30.0, 25.0)])
+
+    def test_apply_ego_shift_nonfinite_delta_is_noop(self):
+        """NaN/inf in either delta component is a safe no-op; all positions stay untouched."""
+        buf = self._buffer()
+        for dx, dy in [
+            (float("nan"), 1.0),
+            (1.0, float("nan")),
+            (float("inf"), 0.0),
+            (0.0, -float("inf")),
+        ]:
+            with self.subTest(dx=dx, dy=dy):
+                buf.apply_ego_shift(dx, dy)
+                self._assert_matches(buf, self._untouched())
+
+    def test_apply_ego_homography_translation_shifts_points(self):
+        """Pure-translation H = [[1,0,-10],[0,1,5],[0,0,1]] maps (100, 50) -> (90, 55)."""
+        buf = self._buffer()
+        H = np.array([[1.0, 0.0, -10.0],
+                      [0.0, 1.0, 5.0],
+                      [0.0, 0.0, 1.0]])
+        buf.apply_ego_homography(H)
+        self._assert_matches(buf, {
+            1: [(0.0, 90.0, 55.0, 1600.0, "car"), (0.5, 100.0, 65.0, 1600.0, "car")],
+            2: [(0.25, 30.0, 25.0, 400.0, "person")],
+        })
+
+    def test_apply_ego_homography_identity_leaves_points_unchanged(self):
+        """Identity H leaves every stored point exactly unchanged."""
+        buf = self._buffer()
+        buf.apply_ego_homography(np.eye(3))
+        self._assert_matches(buf, self._untouched())
+
+    def test_apply_ego_homography_wrong_shape_is_noop(self):
+        """Matrices that are not 3x3 (2x2, 3x4, 4x4, flat, list) are rejected without mutation."""
+        bad_matrices = [
+            np.eye(2),
+            np.ones((3, 4)),
+            np.eye(4),
+            np.array([1.0, 0.0, -10.0, 0.0, 1.0, 5.0, 0.0, 0.0, 1.0]),  # flat (9,)
+            [[1.0, 0.0], [0.0, 1.0]],
+        ]
+        for H in bad_matrices:
+            with self.subTest(shape=np.asarray(H).shape):
+                buf = self._buffer()
+                buf.apply_ego_homography(H)
+                self._assert_matches(buf, self._untouched())
+
+    def test_apply_ego_homography_nonfinite_matrix_is_noop(self):
+        """A 3x3 H containing NaN or inf is a safe no-op."""
+        bad_matrices = [
+            ("nan-entry", np.array([[1.0, 0.0, np.nan], [0.0, 1.0, 5.0], [0.0, 0.0, 1.0]])),
+            ("inf-entry", np.array([[np.inf, 0.0, -10.0], [0.0, 1.0, 5.0], [0.0, 0.0, 1.0]])),
+        ]
+        for label, H in bad_matrices:
+            with self.subTest(case=label):
+                buf = self._buffer()
+                buf.apply_ego_homography(H)
+                self._assert_matches(buf, self._untouched())
+
+    def test_ego_shift_before_insert_keeps_stationary_object_stationary(self):
+        """
+        End-to-end: a stationary object whose raw box shifts by dx=-10 px from a camera
+        pan stays motion_tag='stationary' when apply_ego_shift(-10, 0) compensates the
+        stored trail before the new detection is inserted.
+        """
+        buf = TrackBuffer(max_age_s=5.0)
+        buf.update(7, 0.0, (80.0, 30.0, 120.0, 70.0), "car")  # raw center (100, 50)
+
+        # Control: without compensation the 10 px pan over 0.5 s looks like -20 px/s
+        # apparent motion, above the 18 px/s stationary threshold -> not stationary.
+        raw_hist = [(0.0, 100.0, 50.0, 1600.0, "car"), (0.5, 90.0, 50.0, 1600.0, "car")]
+        control = classify_track_trend(7, raw_hist, img_w=160, img_h=90)
+        self.assertNotEqual(control.motion_tag, "stationary")
+
+        # Compensate the stored history for the pan, THEN insert the new raw detection.
+        buf.apply_ego_shift(-10.0, 0.0)
+        buf.update(7, 0.5, (70.0, 30.0, 110.0, 70.0), "car")  # raw center (90, 50)
+
+        state = classify_track_trend(7, buf.tracks[7], img_w=160, img_h=90)
+        self.assertEqual(state.motion_tag, "stationary")
+        self.assertAlmostEqual(state.vx, 0.0, places=6)
+        self.assertLess(state.speed_px_s, 18.0)
+
+
 class TestClassifyTrackTrend(unittest.TestCase):
     """Tests for classify_track_trend velocity/trend/projection estimation."""
 

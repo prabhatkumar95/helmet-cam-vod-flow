@@ -61,6 +61,29 @@ Ran in **`27s`** (`+5s` vs. `yolo11x`-only `22s`) into `runs/traffic_tracker_dem
 
 Visually confirmed in `runs/traffic_tracker_demo_fused/preview_grid.png`: magenta trails lock onto both green-and-yellow auto-rickshaws in `head_turn_day_or_any`, while `night_glare_traffic` tags passing cars `receding`/`parallel` and keeps the EMA focus heatmap centered on the motorcyclists and lane ahead.
 
+## Ego-Compensated `TrackBuffer` Trails & Salient Labels (2026-12-28)
+Added:
+- **`return_H=False`** to `analyze_pyrlk_pair` (`src/features/mine_full_corpus.py`) — backwards-compatible option exposing the `3×3` `prev → curr` RANSAC homography.
+- **`apply_ego_shift(dx, dy)`** and **`apply_ego_homography(H)`** to `TrackBuffer` (`src/features/traffic_dynamics.py`), warping stored historical `(cx, cy)` points into the current camera frame before inserting new detections (guarded by `h_inl >= 0.25` and finite checks).
+- **`--ego-comp-tracks`**, **`--trail-seconds 1.5`**, and **`--max-labels 6`** (black-outlined top-K salient labels) in `src/visualization/run_traffic_tracker_demo.py`.
+- **`7` new unit tests** in `TestTrackBufferEgoComp` (`tests/test_traffic_dynamics.py`, via local `strata/qwen4-35b-a3b-balanced`, including a control assertion proving uncompensated pan drift triggers a false non-stationary tag). Full suite: **`102/102` passing in `0.078s`**.
+
+Ran in **`28s`** into `runs/traffic_tracker_demo_egocomp/` (gitignored):
+
+| Slice / Metric | Fused (raw trails) | Fused + Ego-Comp Trails | Change |
+|---|---:|---:|---:|
+| `head_turn` false `crossing_in` | `211` | **`132`** | **`−37.4%`** |
+| `head_turn` false `parallel` | `387` | **`154`** | **`−60.2%`** |
+| `head_turn` `stationary` | `182` | **`483`** | **`+165.4%`** |
+| `night_glare` false `crossing_in` | `288` | **`74`** | **`−74.3%`** |
+| `night_glare` `stationary` | `360` | **`495`** | **`+37.5%`** |
+| `dense_mixed` false `parallel` | `441` | **`237`** | **`−46.3%`** |
+| `dense_mixed` `stationary` | `433` | **`588`** | **`+35.8%`** |
+| EMA mean adj-frame `CC` (all 3) | `0.9690` | **`0.9703`** | **`+0.0013`** |
+| EMA mean CoM jitter (px, all 3) | `12.89` | **`12.17`** | **`−5.6%`** (`−60.2%` vs raw `30.57`) |
+
+Visually confirmed in `runs/traffic_tracker_demo_egocomp/preview_grid.png`: curved head-turn spaghetti trails vanish, stopped riders at the red light stay clean without fake sideways drift, and cross-traffic motorcycles keep crisp horizontal trails.
+
 ## Next Steps
-- Ego-compensate `TrackBuffer` trajectories using `PyrLK` homography/rotation, shorten trails to `1.0–1.5 s`, and label only top-K salient (`approaching`/`crossing_in`) actors.
-- Fuse `EMA` trajectory heatmap with `GazeAhead` + ego-compensated `RAFT-Small` residual on expanded span-level CVAT reviews.
+- Fuse the EMA ego-compensated trajectory focus-direction heatmap with `GazeAhead` + ego-compensated `RAFT-Small` residual on expanded span-level CVAT reviews.
+- Optionally add label-collision spacing if two top-K salient actors sit within a few pixels of each other.

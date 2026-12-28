@@ -81,6 +81,13 @@ def main():
     parser.add_argument("--ema-alpha", type=float, default=0.35)
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
     parser.add_argument("--conf", type=float, default=0.30)
+    parser.add_argument("--trail-seconds", type=float, default=1.5)
+    parser.add_argument("--max-labels", type=int, default=6, help="Draw text labels only for top-K salient actors.")
+    parser.add_argument(
+        "--ego-comp-tracks",
+        action="store_true",
+        help="Warp TrackBuffer history by PyrLK homography so camera pan/tilt/roll does not inflate motion tags.",
+    )
     parser.add_argument(
         "--fuse-indian-classes",
         action="store_true",
@@ -134,7 +141,7 @@ def main():
         model = YOLO(str(weights_p))
         fused_tracker = make_bytetracker(frame_rate=args.fps) if use_fused else None
         ego_state = RollingEgoState(window_size=15)
-        track_buf = TrackBuffer(max_age_s=2.5)
+        track_buf = TrackBuffer(max_age_s=args.trail_seconds)
         smoother = EMAAttentionSmoother(alpha=args.ema_alpha)
 
         cap = cv2.VideoCapture(str(vpath))
@@ -177,9 +184,11 @@ def main():
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
 
             # 1. Multi-second rolling PyrLK ego behavior
-            lk = analyze_pyrlk_pair(prev_gray, gray, ego_mask)
+            lk = analyze_pyrlk_pair(prev_gray, gray, ego_mask, return_H=args.ego_comp_tracks)
             if lk is not None:
                 ego_reg = ego_state.update(lk["pan_px"], lk["tilt_px"], lk["roll_deg"], lk["raw_mag"], lk["f_inl"])
+                if args.ego_comp_tracks and lk.get("h_inl", 0.0) >= 0.25 and "H" in lk:
+                    track_buf.apply_ego_homography(lk["H"])
             else:
                 ego_reg = ego_state.regime()
             ego_counts[ego_reg] += 1
@@ -289,6 +298,20 @@ def main():
             cv2.rectangle(ov, (0, mask_y), (pw, ph), (0, 0, 0), -1)
             cv2.addWeighted(ov, 0.5, p_left, 0.5, 0, p_left)
 
+            # Choose top-K most salient tracks for readable text labels
+            ranked_label_ids = {
+                s.track_id
+                for s in sorted(
+                    active_states,
+                    key=lambda x: (
+                        x.motion_tag in ("approaching", "crossing_in"),
+                        x.cls_name in NON_COCO_TRACK_NAMES,
+                        x.salience,
+                    ),
+                    reverse=True,
+                )[: max(0, args.max_labels)]
+            }
+
             for st in active_states:
                 col = (129, 59, 255) if st.cls_name in NON_COCO_TRACK_NAMES else TAG_COLORS_BGR.get(st.motion_tag, (200, 200, 200))
                 trail = track_buf.trail_xy(st.track_id)
@@ -305,9 +328,11 @@ def main():
                         2,
                         tipLength=0.25,
                     )
-                label_txt = f"#{st.track_id} {st.cls_name[:4]}:{st.motion_tag[:5]}"
-                cv2.putText(p_left, label_txt, (int(st.cx) - 20, max(16, int(st.cy) - 8)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.36, col, 1, cv2.LINE_AA)
+                if st.track_id in ranked_label_ids:
+                    label_txt = f"#{st.track_id} {st.cls_name[:4]}:{st.motion_tag[:5]}"
+                    tx, ty = int(st.cx) - 20, max(16, int(st.cy) - 8)
+                    cv2.putText(p_left, label_txt, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.39, (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(p_left, label_txt, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.39, col, 1, cv2.LINE_AA)
 
             # Render Right Pane: EMA-smoothed trajectory focus-direction heatmap
             hm_norm = np.clip(ema_map / max(float(ema_map.max()), 1e-8) * 255.0, 0, 255).astype(np.uint8)
@@ -367,6 +392,9 @@ def main():
         "n_clips": len(clip_metrics),
         "detector": f"{weights_p.name}+{world_weights_p.name}" if use_fused else weights_p.name,
         "fuse_indian_classes": use_fused,
+        "ego_comp_tracks": bool(args.ego_comp_tracks),
+        "trail_seconds": args.trail_seconds,
+        "max_labels": args.max_labels,
         "ema_alpha": args.ema_alpha,
         "temporal_stability": {
             "raw_mean_adj_cc": round(float(np.mean(raw_adj_cc_all)), 4) if raw_adj_cc_all else None,
