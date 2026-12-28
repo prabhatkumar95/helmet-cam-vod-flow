@@ -25,8 +25,9 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 ## Next Steps on Resume
 1. ~~Render a fresh **`RAFT-Small` + `PyrLK` portfolio demo video** using the top mined on-road clips (fix header banner `fontScale` from `0.62` → `0.50`).~~ *(Done 2026-12-28: `54.4 FPS` combined, `30.0s` MP4.)*
 2. ~~Switch `severe_shake_or_bump` detection in `src/features/ego_motion_comp.py` to **temporal jerk** (`|tilt_t - tilt_{t-1}|`) to separate real potholes from camera mount pitch.~~ *(Done 2026-12-28: bump flags dropped `51.6% → 8.2%`, `-84%` false alarms; `28/28` tests passing.)*
-3. Curate a small **gold human-verified test slice** from the `20` held-out `test` candidates in `runs/full_mining/raft_refined_candidates.json` (zero date leakage).
-4. Build and evaluate the **5×2 sector-hazard baseline** + end-to-end latency report.
+3. Curate a small **gold human-verified test slice** from the `20` held-out `test` candidates in `runs/full_mining/raft_refined_candidates.json` (zero date leakage) to calibrate hazard thresholds via PR/ROC curves.
+4. ~~Build and evaluate the **5×2 sector-hazard baseline** + end-to-end latency report.~~ *(Done 2026-12-28: `70.2% → 6.0%` alert rate, `21.0 FPS` end-to-end; `32/32` tests passing — [sector_hazard_baseline.md](experiments/sector_hazard_baseline.md).)*
+5. Optimize `ego_comp_and_sectors` (`23.6 ms`, 50% of runtime) by moving Sampson computation to GPU or reusing `PyrLK` `H/F` (projected `21 → ~38+ FPS`).
 
 ## Key Links
 - [Task Definition](task_definition.md): Multi-axis helmet-cam + Indian mixed-traffic I/O spec.
