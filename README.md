@@ -35,6 +35,7 @@ This repository manages the entire lifecycle of the project—from large-scale d
 - [x] Added **temporal-jerk bump detection** (`51.6% → 8.2%` bump flags, **`-84%` false alarms**; `28/28` unit tests passing) and rendered **`RAFT-Small` (FP16) + `PyrLK` 5-slice demo video** (`18.38 ms/pair`, **`54.4 FPS` combined**).
 - [x] Evaluated **5×2 sector-hazard baseline + E2E latency** on `20` held-out `test` clips ([sector_hazard_baseline.md](docs/experiments/sector_hazard_baseline.md)): alert rate **`70.2% → 6.0%`** (`-91.5%`), **`47.55 ms` mean (`21.0 FPS` E2E)**, **`32/32` unit tests passing**.
 - [x] Ran **SOTA pre-annotation (`yolo11x` + open-vocab `yolov8x-worldv2`)** on `300` held-out `test` frames ([sota_preannotation.md](docs/experiments/sota_preannotation.md)): **`+40.6%` boxes** (`+62%` at night!) and **`201` non-COCO Indian-road actors** (`tuk tuk`, `auto rickshaw`, `handcart`, `dog`, `e-rickshaw`).
+- [x] Fused clean silver manifest (`4,476` boxes, `165` `auto_rickshaw`, **`128` mislabeled COCO overrides**; **`35/35` unit tests**) + exported `verify_sheet.csv` & 20-clip contact sheet; confirmed static-box occupancy ≠ dynamic hazard (`AUC=0.470`, motivating human-verified dynamic hazard labels).
 
 ---
 

@@ -29,3 +29,29 @@ Replace `yolov8n` self-labeling with much stronger offline teachers (`yolo11x` +
 1. **Night recall jumped `+62%`** with `yolo11x` (`733 → 1,187` boxes on `90` night frames), and `yolov8x-worldv2` surfaced **`201` non-COCO Indian-road actors** (e.g., Row 3 `night_glare 21:18`: `yolov8n=5` boxes vs. `yolo11x=12` vs. `yoloworld_x=18` including both auto-rickshaws!).
 2. **Label-merging opportunity**: `yolov8x-worldv2` splits auto-rickshaws across `tuk tuk` (`150`), `auto rickshaw` (`27`), `e-rickshaw` (`4`), and occasionally labels close autos as `truck`. Merging the three-wheeler synonyms → `auto_rickshaw` and **combining `yolo11x` (best dense recall) + `yoloworld_x` non-COCO classes** produces the cleanest silver pre-annotations.
 3. **Environment note**: `ultralytics` auto-installing `clip` hit base Python (`cp313`); installed `clip` (`--no-deps`) + `ftfy` + `regex` cleanly into `helmet_cam_data` (`cp310`) without modifying PyTorch.
+
+---
+
+## Fusion & Re-Score Against Fused SOTA Teacher
+**Date**: 2026-12-28 | **Code**: [fuse_silver_labels.py](../../src/features/fuse_silver_labels.py), [rescore_sectors_sota.py](../../src/evaluation/rescore_sectors_sota.py), [test_fuse_silver_labels.py](../../tests/test_fuse_silver_labels.py) (`35 / 35` tests passing).
+
+### Fused Silver Manifest (`runs/gold_preannotations/fused_silver_test.json`)
+- **Total boxes**: **`4,476`** across `300` held-out `test` frames (`4,300` `yolo11x` + `176` deduplicated `yoloworld_x` non-COCO).
+- **Synonym merge + override**: Merged `tuk tuk` / `auto rickshaw` / `e-rickshaw` → **`auto_rickshaw`**, overriding **`128` mislabeled COCO `truck`/`car`/`bus` boxes** (`truck: 373 → 302`, `car: 1530 → 1488`, `bus: 124 → 109`).
+- **Final classes**: `car=1,488`, `person=1,417`, `motorcycle=882`, `truck=302`, `auto_rickshaw=165`, `bus=109`, `bicycle=102`, `dog=6`, `handcart=5`.
+- **Human verification artifacts (gitignored)**: `runs/gold_preannotations/verify_sheet.csv` + `runs/gold_preannotations/verify_contact_sheet.png` (20 clips × peak frame, `M0..M4` / `N0..N4` sector labels).
+
+### Threshold Sweep vs. Static Fused Boxes (`3,000` sectors)
+| Method | `vs_fused_vru` AUC / AP (`pos=32.2%`) | `vs_fused_all_actors` AUC / AP (`pos=50.8%`) |
+| :--- | :---: | :---: |
+| `raw` | `0.4649` / `0.3013` | `0.4519` / `0.4766` |
+| `median` | `0.4396` / `0.2868` | `0.3883` / `0.4292` |
+| `homography` | `0.4635` / `0.3038` | `0.4303` / `0.4565` |
+| **`hybrid`** | `0.4694` / **`0.3154`** | `0.4442` / **`0.4808`** |
+| **`hybrid_eff`** | **`0.4698`** / `0.3150` | **`0.4487`** / `0.4794` |
+
+### Key Learnings (Negative Result Preserved)
+- **Visual proof that static-box occupancy ≠ dynamic hazard** (from `verify_contact_sheet.png`):
+  - Residual flow **correctly spikes on actual cross-traffic/cut-in hazards** (`Creta N1=1.00`, `auto N4=1.00`, `rider cut-in N4=1.00`, `Swiggy night scooter N1=0.69`, `night cab N2=1.00`).
+  - Residual flow **correctly stays quiet (`0.02–0.13`) on stopped bumper-to-bumper night/day traffic**, which static YOLO marks as `positive` (`AUC → 0.47`).
+  - Conversely, **empty near-field zebra crossings** under fast riding still create parallax spikes (`N2=0.94`) with zero actors — motivating **object-gated / road-plane-masked residual scoring** and **human-verified dynamic-hazard labels** in `verify_sheet.csv`.
