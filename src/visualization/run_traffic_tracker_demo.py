@@ -22,7 +22,7 @@ from typing import Dict, List
 import cv2
 import numpy as np
 import torch
-from ultralytics import YOLO
+from ultralytics import YOLO, YOLOWorld
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -30,6 +30,13 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.evaluation.direction_metrics import center_of_mass, pearson_cc
 from src.features.ego_motion_comp import make_ego_mask
+from src.features.fused_tracker import (
+    FUSED_ID_TO_NAME,
+    INDIAN_WORLD_PROMPTS,
+    NON_COCO_TRACK_NAMES,
+    fuse_and_pack_detections,
+    make_bytetracker,
+)
 from src.features.mine_full_corpus import analyze_pyrlk_pair, resolve_raw_video_path
 from src.features.traffic_dynamics import (
     EMAAttentionSmoother,
@@ -74,6 +81,11 @@ def main():
     parser.add_argument("--ema-alpha", type=float, default=0.35)
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
     parser.add_argument("--conf", type=float, default=0.30)
+    parser.add_argument(
+        "--fuse-indian-classes",
+        action="store_true",
+        help="Fuse yolov8x-worldv2 Indian classes (auto_rickshaw, handcart, cow, dog) into ByteTrack.",
+    )
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -84,7 +96,15 @@ def main():
     weights_p = REPO_ROOT / "weights" / "teachers" / "yolo11x.pt"
     if not weights_p.exists():
         weights_p = REPO_ROOT / "data" / "yolov8n.pt"
-    print(f"Using detector: {weights_p.name} on device={device} for {len(clips)} test clips...")
+    world_weights_p = REPO_ROOT / "weights" / "teachers" / "yolov8x-worldv2.pt"
+    use_fused = bool(args.fuse_indian_classes and world_weights_p.exists())
+    world_model = None
+    if use_fused:
+        print(f"Fusing {weights_p.name} + {world_weights_p.name} (Indian classes) on device={device}...")
+        world_model = YOLOWorld(str(world_weights_p))
+        world_model.set_classes(INDIAN_WORLD_PROMPTS)
+    else:
+        print(f"Using detector: {weights_p.name} on device={device} for {len(clips)} test clips...")
 
     pw, ph = 640, 360
     header_h = 40
@@ -112,6 +132,7 @@ def main():
 
         # Fresh model tracker state per clip
         model = YOLO(str(weights_p))
+        fused_tracker = make_bytetracker(frame_rate=args.fps) if use_fused else None
         ego_state = RollingEgoState(window_size=15)
         track_buf = TrackBuffer(max_age_s=2.5)
         smoother = EMAAttentionSmoother(alpha=args.ema_alpha)
@@ -133,6 +154,7 @@ def main():
         ego_counts = Counter()
         traffic_counts = Counter()
         tag_counts = Counter()
+        class_counts = Counter()
         unique_tracks = set()
         raw_prev_map = ema_prev_map = None
         raw_prev_com = ema_prev_com = None
@@ -163,35 +185,84 @@ def main():
             ego_counts[ego_reg] += 1
 
             # 2. ByteTrack persistent actor trajectories
-            res = model.track(
-                bgr,
-                persist=True,
-                tracker="bytetrack.yaml",
-                classes=list(TRAFFIC_ROAD_CLASSES),
-                conf=args.conf,
-                imgsz=640,
-                device=device,
-                half=(device != "cpu"),
-                verbose=False,
-            )[0]
-
             active_states = []
             mask_y = int(ph * (1.0 - args.bottom_mask_frac))
-            if res.boxes is not None and res.boxes.id is not None and len(res.boxes) > 0:
-                xyxys = res.boxes.xyxy.cpu().numpy()
-                ids = res.boxes.id.int().cpu().numpy()
-                clss = res.boxes.cls.int().cpu().numpy()
-                for xyxy, tid, cid in zip(xyxys, ids, clss):
-                    x1, y1, x2, y2 = [float(v) for v in xyxy]
-                    if y1 >= mask_y:
-                        continue
-                    tid_i = int(tid)
-                    cname = str(model.names[int(cid)])
+            if use_fused and world_model is not None and fused_tracker is not None:
+                res11 = model.predict(
+                    bgr,
+                    classes=list(TRAFFIC_ROAD_CLASSES),
+                    conf=min(args.conf, 0.25),
+                    imgsz=640,
+                    device=device,
+                    half=(device != "cpu"),
+                    verbose=False,
+                )[0]
+                resw = world_model.predict(
+                    bgr,
+                    conf=0.25,
+                    imgsz=640,
+                    device=device,
+                    half=(device != "cpu"),
+                    verbose=False,
+                )[0]
+                dets11 = []
+                if res11.boxes is not None and len(res11.boxes) > 0:
+                    for b, c, cid in zip(
+                        res11.boxes.xyxy.cpu().numpy(),
+                        res11.boxes.conf.cpu().numpy(),
+                        res11.boxes.cls.int().cpu().numpy(),
+                    ):
+                        dets11.append({"class": str(model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
+                detsw = []
+                if resw.boxes is not None and len(resw.boxes) > 0:
+                    for b, c, cid in zip(
+                        resw.boxes.xyxy.cpu().numpy(),
+                        resw.boxes.conf.cpu().numpy(),
+                        resw.boxes.cls.int().cpu().numpy(),
+                    ):
+                        detsw.append({"class": str(world_model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
+                _, packed_boxes = fuse_and_pack_detections(dets11, detsw, bottom_mask_y=mask_y)
+                tracked = fused_tracker.update(packed_boxes, img=bgr)
+                # tracked rows: [x1, y1, x2, y2, track_id, score, cls_id, idx]
+                for row in tracked:
+                    x1, y1, x2, y2 = [float(v) for v in row[:4]]
+                    tid_i = int(row[4])
+                    cid_i = int(row[6])
+                    cname = FUSED_ID_TO_NAME.get(cid_i, str(cid_i))
                     track_buf.update(tid_i, t_s, (x1, y1, x2, y2), cname)
                     unique_tracks.add(tid_i)
+                    class_counts[cname] += 1
                     st = classify_track_trend(tid_i, track_buf.tracks[tid_i], pw, ph, horizon_s=0.7)
                     active_states.append(st)
                     tag_counts[st.motion_tag] += 1
+            else:
+                res = model.track(
+                    bgr,
+                    persist=True,
+                    tracker="bytetrack.yaml",
+                    classes=list(TRAFFIC_ROAD_CLASSES),
+                    conf=args.conf,
+                    imgsz=640,
+                    device=device,
+                    half=(device != "cpu"),
+                    verbose=False,
+                )[0]
+                if res.boxes is not None and res.boxes.id is not None and len(res.boxes) > 0:
+                    xyxys = res.boxes.xyxy.cpu().numpy()
+                    ids = res.boxes.id.int().cpu().numpy()
+                    clss = res.boxes.cls.int().cpu().numpy()
+                    for xyxy, tid, cid in zip(xyxys, ids, clss):
+                        x1, y1, x2, y2 = [float(v) for v in xyxy]
+                        if y1 >= mask_y:
+                            continue
+                        tid_i = int(tid)
+                        cname = str(model.names[int(cid)])
+                        track_buf.update(tid_i, t_s, (x1, y1, x2, y2), cname)
+                        unique_tracks.add(tid_i)
+                        class_counts[cname] += 1
+                        st = classify_track_trend(tid_i, track_buf.tracks[tid_i], pw, ph, horizon_s=0.7)
+                        active_states.append(st)
+                        tag_counts[st.motion_tag] += 1
             track_buf.prune(t_s)
 
             n_dyn = sum(1 for s in active_states if s.motion_tag in ("approaching", "crossing_in"))
@@ -219,7 +290,7 @@ def main():
             cv2.addWeighted(ov, 0.5, p_left, 0.5, 0, p_left)
 
             for st in active_states:
-                col = TAG_COLORS_BGR.get(st.motion_tag, (200, 200, 200))
+                col = (129, 59, 255) if st.cls_name in NON_COCO_TRACK_NAMES else TAG_COLORS_BGR.get(st.motion_tag, (200, 200, 200))
                 trail = track_buf.trail_xy(st.track_id)
                 if len(trail) >= 2:
                     pts = np.array([[int(px), int(py)] for px, py in trail], dtype=np.int32)
@@ -278,6 +349,7 @@ def main():
                 "slice": clip["slice"],
                 "video_name": clip["video_name"],
                 "unique_track_ids": len(unique_tracks),
+                "class_counts": dict(class_counts.most_common()),
                 "ego_regimes": dict(ego_counts),
                 "traffic_regimes": dict(traffic_counts),
                 "motion_tags": dict(tag_counts),
@@ -293,7 +365,8 @@ def main():
 
     summary = {
         "n_clips": len(clip_metrics),
-        "detector": weights_p.name,
+        "detector": f"{weights_p.name}+{world_weights_p.name}" if use_fused else weights_p.name,
+        "fuse_indian_classes": use_fused,
         "ema_alpha": args.ema_alpha,
         "temporal_stability": {
             "raw_mean_adj_cc": round(float(np.mean(raw_adj_cc_all)), 4) if raw_adj_cc_all else None,

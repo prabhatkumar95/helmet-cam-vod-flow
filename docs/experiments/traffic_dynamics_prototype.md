@@ -46,6 +46,21 @@ Issues to fix next:
 2. **Missing Indian-road classes in COCO `yolo11x`**: auto-rickshaws are mislabeled as `truck` in `head_turn`. Follow up by fusing `yolov8x-worldv2` Indian classes (`auto_rickshaw`, `handcart`, `dog`).
 3. **Dense label clutter in left pane**: render `#id cls:tag` text only for top-K salient (`approaching`/`crossing_in`) actors to keep demos readable.
 
+## Fused Indian-Class Tracker (`yolo11x + yolov8x-worldv2 → ByteTrack`, 2026-12-28)
+Added **`src/features/fused_tracker.py`** (unifying closed-set `yolo11x` with open-vocab `yolov8x-worldv2` Indian-road classes via `fuse_frame_detections` before `BYTETracker.update`) and **`--fuse-indian-classes`** in `src/visualization/run_traffic_tracker_demo.py`. Added **`tests/test_fused_tracker.py`** (`13` pure-numpy tests via local `strata/qwen4-35b-a3b-balanced`; full suite now **`95/95` passing in `0.066s`**).
+
+Ran in **`27s`** (`+5s` vs. `yolo11x`-only `22s`) into `runs/traffic_tracker_demo_fused/` (gitignored):
+
+| Metric | `yolo11x` only | Fused `yolo11x + yoloworld_x` | Change |
+|---|---:|---:|---:|
+| Total unique track IDs (3 clips) | `401` | **`352`** | **`−12.2%` fragmentation** |
+| `auto_rickshaw` tracked obs | `0` | **`329`** (`219` / `12` / `98`) | **New Indian class** |
+| Raw mean adj-frame `CC` | `0.8509` | `0.8571` | `+0.0062` |
+| EMA mean adj-frame `CC` | `0.9680` | **`0.9690`** | `+0.0010` |
+| EMA mean CoM jitter (px) | `12.64` | `12.89` | `+0.25 px` (`−57.5%` vs raw `30.31`) |
+
+Visually confirmed in `runs/traffic_tracker_demo_fused/preview_grid.png`: magenta trails lock onto both green-and-yellow auto-rickshaws in `head_turn_day_or_any`, while `night_glare_traffic` tags passing cars `receding`/`parallel` and keeps the EMA focus heatmap centered on the motorcyclists and lane ahead.
+
 ## Next Steps
-- Ego-compensate `TrackBuffer` trajectories using `PyrLK` homography/rotation and compare raw vs. compensated `motion_tag` false-positive rates on stopped/head-turn clips.
+- Ego-compensate `TrackBuffer` trajectories using `PyrLK` homography/rotation, shorten trails to `1.0–1.5 s`, and label only top-K salient (`approaching`/`crossing_in`) actors.
 - Fuse `EMA` trajectory heatmap with `GazeAhead` + ego-compensated `RAFT-Small` residual on expanded span-level CVAT reviews.
