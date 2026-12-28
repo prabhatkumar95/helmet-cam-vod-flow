@@ -5,6 +5,11 @@
 
 This repository manages the entire lifecycle of the project—from large-scale data analysis and stratified dataset sampling to modular model training and evaluation.
 
+## 🎥 Demo: Ego-Compensated Traffic Dynamics & Focus Direction
+![Ego-compensated Indian traffic-dynamics demo](docs/assets/traffic_dynamics_demo.gif)
+
+*Fused `YOLO11x + YOLOWorld-X` (`auto_rickshaw` in magenta) + `ByteTrack` with `PyrLK` homography-compensated `1.5 s` trails (left) and EMA-smoothed focus-direction heatmap (right) across 3 held-out `test` clips (`head_turn`, `night_glare`, `dense_mixed`). See [traffic_dynamics_prototype.md](docs/experiments/traffic_dynamics_prototype.md).*
+
 ---
 
 ## 🚀 Current Status & Progress

@@ -84,6 +84,9 @@ Ran in **`28s`** into `runs/traffic_tracker_demo_egocomp/` (gitignored):
 
 Visually confirmed in `runs/traffic_tracker_demo_egocomp/preview_grid.png`: curved head-turn spaghetti trails vanish, stopped riders at the red light stay clean without fake sideways drift, and cross-traffic motorcycles keep crisp horizontal trails.
 
+### Committed Portfolio Demo GIF
+- [`docs/assets/traffic_dynamics_demo.gif`](../assets/traffic_dynamics_demo.gif) (`4.60 MB`, `768×240`, `5 FPS`, `60` frames = `4 s` per held-out test clip around peak action). Embedded directly in `README.md`.
+
 ## Next Steps
 - Fuse the EMA ego-compensated trajectory focus-direction heatmap with `GazeAhead` + ego-compensated `RAFT-Small` residual on expanded span-level CVAT reviews.
 - Optionally add label-collision spacing if two top-K salient actors sit within a few pixels of each other.
