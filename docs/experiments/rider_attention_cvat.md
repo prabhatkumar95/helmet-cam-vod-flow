@@ -52,3 +52,24 @@ Because "hazard" on Indian roads is subjective, explore reframing annotation aro
 2. **Car-to-helmet domain gap**: `GazeAhead` was trained on car-mounted `BDD-A`, so it misses rider-specific cues like mirrors/instruments (`attention-03`). Closer future adaptation target: **IIIT Hyderabad `MOTOR` dataset** (helmet video + real rider eye gaze in dense mixed traffic).
 3. **Small sample sizes**: `n=4` blind primary points and `n=5` assisted clips validate workflow mechanics, not final model generalization or annotation speedup.
 4. **Artifacts**: All CVAT media, JSON exports, heatmaps, and comparison videos remain local under `runs/` (gitignored per strict privacy rules).
+
+---
+
+## 5. 3-Way General Focus-Direction Comparison (`span-01..03`, `48` frames)
+**Date**: 2026-12-28 | **Code**: [direction_metrics.py](../../src/evaluation/direction_metrics.py), [compare_direction_baselines.py](../../src/evaluation/compare_direction_baselines.py), [test_direction_metrics.py](../../tests/test_direction_metrics.py) (`53 / 53` unit tests passing in `0.104s`).
+
+| Method | Median CoM Err (% diag) | `3×3` Top-1 / Top-2 | Adj. `CC` ↑ | CoM Jitter ↓ |
+| :--- | ---: | :---: | ---: | ---: |
+| **Center Gaussian** | **18.98%** | `0/3` / `1/3` | `1.000` | `0.0 px` |
+| **`GazeAhead`** | 20.76% | `0/3` / `1/3` | **`0.766`** | **`43.1 px`** |
+| **`GazeAhead + RAFT Motion`** (`w=0.35`) | 23.52% | `0/3` / `1/3` | `0.728` | `48.6 px` |
+
+- **Per-clip anchor error (`frame 60`, `center / GazeAhead / GazeAhead+Motion`)**:
+  - `span-01` (`steady_day`, upper-left bus/tree gap): `22.2% / 21.4% / 27.2%`
+  - `span-02` (`head_turn`, crossing van): `17.3% / 7.9% /` **`7.6%`** (`top2=HIT` on all three)
+  - `span-03` (`dense_mixed_traffic`, rear-view mirror): `19.0% / 20.8% / 23.5%`
+- **Artifacts (gitignored)**: `runs/direction_comparison/metrics.json`, `runs/direction_comparison/direction_comparison_grid.png`.
+- **Key learnings**:
+  1. Motion cue helped on the **crossing-van case (`span-02`: `7.9% → 7.6%`)**, where independent motion reinforces the approaching object.
+  2. Non-motion rider checks (**upper-left sightline gap** in `span-01`, **rear-view mirror** in `span-03`) are missed by both car-trained `GazeAhead` and optical flow.
+  3. Unsmoothed single-pair motion slightly lowered temporal stability (`adj_CC: 0.766 → 0.728`, `jitter: 43.1 → 48.6 px`) — **add EMA temporal smoothing** before running a larger span-level ablation.

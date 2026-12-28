@@ -1,7 +1,7 @@
-# Task Definition: Multi-Axis Ego-Compensated Dynamic Hazard Estimation for Helmet-Mounted Cameras
+# Task Definition: Rider Focus-Direction Prediction from Multi-Axis Helmet Cameras
 
 > **Target Domain**: Unstructured, chaotic mixed traffic (Indian roads) viewed from a rider's helmet-mounted camera.  
-> **Focus**: Novel **Input / Output & evaluation formulation** built on established, reproducible CV/geometry methods (engineered for real-world ADAS/ARAS robustness and SOTIF-style failure awareness).
+> **Finalized objective**: Predict the **general direction the rider should focus on** — a smooth full-frame focus-direction distribution, **NOT** pinpoint vulnerable-object bounding boxes and **NOT** single fixation pixels. Built on established, reproducible CV/geometry methods (engineered for real-world ADAS/ARAS robustness and SOTIF-style failure awareness).
 
 ---
 
@@ -19,49 +19,62 @@ Naive optical-flow or TTC pipelines fire constant **false alarms during head tur
 
 ---
 
-## 2. Proposed Input / Output Specification
+## 2. Input / Output Specification
 
 ### Input
-- Short RGB video window $I_{t-k:t}$ from a helmet-mounted camera (e.g., $T \in [4, 16]$ frames at `15 FPS`, $\approx 0.25\text{–}1.0\,\text{s}$).
+- Short RGB helmet-cam window $I_{t-k:t}$ (e.g., **`0.5–1.0 s` at `15 FPS`**).
 
-### Explicit Geometric Intermediates (Interpretable)
-1. **Multi-axis camera disturbance state** $c_t$:
-   - Frame-to-frame rotation/translation estimate (`pan_px`, `tilt_px`, `roll_deg`, `scale_change`, `ransac_inlier_ratio`).
-   - Separates **rider head turn / pothole shock** from **world-frame object motion**.
-2. **Ego-compensated residual flow field**:
-   $$\mathbf{r}_t(x, y) = \mathbf{f}_t(x, y) - \mathbf{f}^{\text{ego}}_t(x, y)$$
-   where $\mathbf{f}^{\text{ego}}$ is estimated via robust multi-axis background alignment (RANSAC homography / affine / future rotation-compensated VO). Because $\mathbf{r}_t$ is **class-agnostic**, it highlights moving auto-rickshaws, animals, handcarts, and unlit pedestrians even when closed-set detectors fail.
+### Explicit Geometric Intermediates (interpretable & reproducible)
+1. **Multi-axis camera motion** via sparse `PyrLK` tracking + robust homography (`src/features/ego_motion_comp.py`):
+   - `pan_px`, `tilt_px`, `tilt_jerk_px` (temporal pitch jerk), `roll_deg`, inlier ratio.
+   - Separates **rider head turns / pothole shocks** from **world-frame object motion**.
+2. **Ego-compensated residual motion** via `RAFT-Small` optical flow:
+   - **Epipolar Sampson error** (fundamental-matrix residual) flags independently moving objects regardless of depth.
+   - **8-DoF RANSAC homography residual** compensates the static background during head turns.
+   - Residual motion is **class-agnostic**: it highlights auto-rickshaws, animals, handcarts, and unlit pedestrians even when closed-set detectors fail.
+3. **Optional soft road-forward cue**: pavement-seam / vanishing-point corridor prior accounting for helmet-mount offset (measured `+0.97 pp` corridor-mass shift on a straight stretch).
 
-### Primary Outputs
-1. **Spatial Dynamic-Hazard Sectors** *(lane-free)*:
-   - Coarse forward egocentric grid (e.g., `5` azimuth bins: *far-left, left, center, right, far-right* × `2` vertical/range bands: *near, mid*).
-   - Per sector:
-     - `hazard_motion_score` $\in [0, 1]$ *(magnitude of world-moving residual mass)*
-     - `motion_tag` $\in \{\text{none}, \text{parallel}, \text{crossing\_in}, \text{approaching/oncoming}\}$
-2. **Best-Effort Actor Overlay** *(when RGB detector succeeds)*:
-   - `(bbox, class_or_unknown_moving, ego_comp_velocity, conflict_risk)` — associates detector boxes with $\mathbf{r}_t$ and retains high-energy **unclassified moving blobs**.
-3. **Frame Reliability / SOTIF Disturbance Flag**:
-   - `{steady, head_turn, severe_shake_or_bump, low_light_glare}` — flags known triggering conditions so downstream warnings can suppress false positives or lower confidence instead of behaving silently.
+### Primary Output: Smooth Focus-Direction Distribution
+- A full-frame **smooth probability map** of where the rider's attention should be — covering the **road, mirrors/instruments, and the upper horizon** (the earlier `5×2` hazard grid missed `2/4` primary rider-attention points, e.g., mirror/instrument checks).
+- Summarized into coarse **`3×3` directional bins** (`left / center / right` × `high / mid / low`).
+- **NOT** closed-set bounding boxes and **NOT** exact fixation pixels — the task is *where to look*, not *what exactly is there*.
+
+### SOTIF Disturbance / Reliability Flag
+- `{steady, head_turn, severe_shake_or_bump, high_parallax, unreliable_fit}` — rule-based on the geometric intermediates above.
+- Bumps/shake detected via **temporal jerk** `|tilt_t − tilt_{t−1}|` instead of raw tilt, removing false alarms from the steady downward mount angle (bump flags `51.6% → 8.2%`, **`−84%` false alarms**).
+- Downstream consumers suppress or down-weight predictions on flagged frames instead of failing silently.
 
 ---
 
-## 3. Dataset & Leak-Free Evaluation Protocol
+## 3. Evaluation & Annotation Protocol
 
-- **Corpus**: `4,283` helmet-cam clips (**`70.0` hours**, `2304×1296` @ `30 FPS`) across **`75` unique ride dates** (`Sep 2024 – Jan 2025`), heavily representing both **day and night/low-light** Indian riding.
-- **Anti-leakage split rule**: Always split by **ride date** (`GroupKFold` / grouped split), never by individual clip. *(Audit of the earlier `100` clip split found `13/16` test dates and `10/14` val dates overlapping with `train`.)*
-- **Stress-test evaluation slices**:
-  1. `steady_day` — clean baseline
-  2. `head_turn_or_shake` — false-alarm suppression test (does ego-compensation quiet background motion?)
-  3. `night_glare` — degraded-light recall & reliability-flag test
-  4. `dense_mixed_traffic` — occlusion, non-COCO actors, and counter-flow test
-- **Ground truth strategy**:
-  - Weak / geometric supervision for training & large-scale event mining (stronger offline detector + tracker + ego-compensated flow residuals).
-  - **Small human-verified gold test set** (`~40–50` curated hard clips across the 4 slices) for honest final reporting — never rely on self-distilled `YOLOv8n` labels alone.
+### Leak-Free Splits & Stress Slices
+- **Corpus**: `4,270` valid helmet-cam clips (**`~70` hours**, `2304×1296` @ `30 FPS`) across **`75` unique ride dates** (`Sep 2024 – Jan 2025`), spanning day and night/low-light riding.
+- **Split by ride date** (`data/create_grouped_splits.py`): **`0` date overlap** across train (`2,999`) / val (`635`) / test (`636`).
+- **`4` stress slices**: `steady_day`, `head_turn_or_shake`, `night_glare`, `dense_mixed_traffic`.
+
+### Metrics (direction, not boxes)
+- **Coarse `3×3` direction accuracy**: top-1 / top-2 bin hits.
+- **Center-of-mass (CoM) error**: predicted vs. human-attended centroid, as **% of image diagonal**.
+- **Distribution agreement**: correlation (`CC`), similarity (`SIM`), and `KL` divergence between predicted and reference heatmaps.
+- **Temporal stability**: adjacent-frame `CC` and CoM jitter.
+
+### Annotation: Span-Level CVAT Review (no boxes, no pixel clicking)
+- Reviewers watch short loops (**`~4 s`**) with model overlays and give a **span-level verdict**: `direction matches` / `direction mismatch` / `unclear`.
+- This matches task granularity — judging *direction* instead of forcing a single fixation pixel or drawing boxes.
+- Pilot evidence: `GazeAhead` (BDD-A checkpoint) beat the frame-center baseline on **`3/4`** blind primary points (**`15.9%` vs `20.4%`** median diag error); assisted batch (`n=5`): `1` accepted, `3` moved, `1` confirmed without moving.
 
 ---
 
 ## 4. Roadmap
-1. **Stage A (Current)**: Prototype & visually verify **multi-axis RANSAC-homography ego-motion compensation** vs. raw & median-subtracted Farneback flow across day, night, high-movement, and high-traffic clips.
-2. **Stage B**: Switch `data/create_splits.py` to **ride-date-grouped splitting** and mine candidate stress-test clips (`head_turn`, `shake`, `night_glare`, `dense_traffic`).
-3. **Stage C**: Implement sector-based hazard output + disturbance classifier and benchmark **false-alarm reduction** and **runtime (FPS/latency)** on RTX 3090.
-4. **Stage D**: Curate gold human-verified test slice and produce an end-to-end portfolio demo video (*raw flow → ego-compensated residual → hazard sectors + disturbance flag*).
+
+### Done
+1. **`70`-hour corpus mining**: `PyrLK` telemetry on all `4,270` clips + `RAFT-Small` refinement of the top `100` active on-road candidates (`35m`, zero extra disk cache).
+2. **Ego-motion compensation**: 8-DoF RANSAC homography + epipolar Sampson residual; flow-backend benchmark (`RAFT-Small` `2.6×` faster, `−39–40%` night warp error vs Farneback).
+3. **Temporal-jerk bump detection** in `src/features/ego_motion_comp.py` (`−84%` false alarms).
+4. **Rider-attention pilots**: blind + `GazeAhead`-assisted CVAT reviews, temporal heatmap overlays, and pavement-seam road-forward cue.
+
+### Next
+1. **Expand span-level CVAT reviews** across all `4` stress slices to build the direction-label evaluation set.
+2. **Calibrate helmet-mount offset**: short parked calibration clip facing a distant eye-height landmark (overlays are currently uncalibrated for eye-to-camera parallax).
+3. **Temporal smoothing + ablations**: smooth the focus distribution across frames and ablate **RGB-only vs. RGB+motion** inputs.
