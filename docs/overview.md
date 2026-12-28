@@ -22,7 +22,8 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - **70-Hour Disk-Free Mining**: Scanned `4,268 / 4,270` clips via `PyrLK` and refined the top `100` active on-road stress clips via GPU `RAFT-Small` in `35m 09s` with `0 GB` extra video cache ([full_corpus_mining.md](experiments/full_corpus_mining.md)).
 - **5×2 Sector Baseline & SOTA Silver Labels**: Alert rate cut **`70.2% → 6.0%`** (`21.0 FPS` E2E, [sector_hazard_baseline.md](experiments/sector_hazard_baseline.md)); fused `yolo11x + yoloworld_x` (`4,476` boxes, `165` `auto_rickshaw`, **`128` COCO overrides**, [sota_preannotation.md](experiments/sota_preannotation.md)); confirmed static-box occupancy ≠ dynamic hazard (`AUC=0.470`).
 - **Rider-Attention CVAT & Road-Reference Pilots**: Completed blind (`n=5`) + `GazeAhead` assisted (`n=5`) CVAT reviews, rendered temporal heatmap overlays, and tested a pavement-seam road-forward cue (`+0.97 pp` corridor mass, `16.1 px` median peak shift — [rider_attention_cvat.md](experiments/rider_attention_cvat.md)).
-- **Tests**: `35 / 35` unit tests passing (`python -m unittest discover -s tests`).
+- **Long-Term Traffic-Dynamics Prototype**: Added rolling `PyrLK` ego state, `YOLO11x + ByteTrack` persistent trails/trend tags, and EMA-smoothed trajectory focus-direction heatmap across `3 × 10 s` held-out test clips (`adj_CC`: `0.8509 → 0.9680`, CoM jitter: `30.05 → 12.64 px` / `−57.9%`; [traffic_dynamics_prototype.md](experiments/traffic_dynamics_prototype.md)).
+- **Tests**: `82 / 82` unit tests passing (`python -m unittest discover -s tests`).
 
 ## Next Steps on Resume
 1. ~~Render a fresh **`RAFT-Small` + `PyrLK` portfolio demo video** using the top mined on-road clips (fix header banner `fontScale` from `0.62` → `0.50`).~~ *(Done 2026-12-28: `54.4 FPS` combined, `30.0s` MP4.)*
@@ -42,5 +43,6 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - [Sector-Hazard Baseline & Latency](experiments/sector_hazard_baseline.md): Alert-rate suppression and E2E latency on held-out test clips.
 - [SOTA Pre-Annotation & Fusion](experiments/sota_preannotation.md): `yolo11x` + `yolov8x-worldv2` comparison, silver fusion, and static-box ROC sweep.
 - [Rider-Attention CVAT & Road Reference](experiments/rider_attention_cvat.md): Blind/assisted CVAT pilots, `GazeAhead` temporal overlays, and pavement-seam cue comparison.
+- [Long-Term Traffic-Dynamics Prototype](experiments/traffic_dynamics_prototype.md): Rolling ego state, `YOLO11x + ByteTrack` trails, EMA stability lift, and qualitative audit findings.
 - [Base Configurations](../config/base/default.yaml): Default hyperparameters and paths.
 - [Project Rules](../GEMINI.md): Core mandates for the workspace.
