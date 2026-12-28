@@ -58,3 +58,18 @@ Added vectorized **Sampson epipolar error** (`cv2.findFundamentalMat(..., FM_RAN
 - `twilight` (`06, 18`): `570` clips (`13.3%`), brightness `p25=78.9`, `median=96.8`, `p75=108.3`, `max=132.5`.
 - `day` (`07–17`): `3,029` clips (`70.9%`), brightness `p25=108.1`, `median=116.6`, `p75=121.9`, `max=175.9`.
 - Old median split (`< 111.8`) mislabeled `2,132` clips (`49.9%`) as night/dark (only `31.5%` were actual hours `19–05`). Using recording hour directly (with `avg_brightness < 70` fallback) fixes this in [create_grouped_splits.py](../../data/create_grouped_splits.py).
+
+---
+
+## Iteration 3: Temporal-Jerk Bump Detection & `RAFT-Small` + `PyrLK` Demo Video
+**Date**: 2026-12-28
+
+1. **Temporal-jerk bump detection** ([ego_motion_comp.py](../../src/features/ego_motion_comp.py)): Added optional `prev_tilt_px` & `tilt_jerk_thresh=12.0` to `classify_disturbance` and `compute_ego_compensated_flow` (100% backwards-compatible; `tests/test_ego_motion_comp.py`: `20` tests, full suite: **`28 / 28` passing in `0.074s`**).
+2. **Disk-free 5-slice demo video** ([render_raft_demo_video.py](../../src/visualization/render_raft_demo_video.py)): Rendered `runs/ego_comp_demo/indian_raft_pyrlk_demo.mp4` (`450` frames, `30.0s`, `1280×760` @ `15 FPS`, fixed non-clipping banner) directly from raw `.mp4`s in `runs/full_mining/raft_refined_candidates.json` using **Stage 1 `PyrLK` (CPU)** + **Stage 2 `RAFT-Small` (FP16 GPU)**.
+
+### Verified Metrics (`450` active riding frames across 5 mined slices)
+- **Latency**: `PyrLK = 5.07 ms` (`197 FPS` CPU) + `RAFT-Small (FP16) = 13.31 ms` (`75 FPS` GPU) → **`18.38 ms / pair` (`54.4 FPS` combined)** on RTX 3090.
+- **Bump false-alarm reduction**:
+  - Old raw `abs(tilt_px) >= 10`: **`232 / 450` (`51.6%`)** flagged as `severe_shake_or_bump`
+  - New **temporal jerk `|tilt_t - tilt_{t-1}| >= 12`**: **`37 / 450` (`8.2%`)** — **`-84%` fewer false bump alarms** from steady downward helmet mount pitch.
+- **Visual preview**: `runs/ego_comp_demo/raft_demo_preview.png` (highlights BMTC bus overtake, left-edge car cut-in caught by both `PyrLK` & Epipolar, and `9:17 PM` held-out `test` flyover night traffic with `F_inl=0.98`).

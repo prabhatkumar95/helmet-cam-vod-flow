@@ -71,6 +71,32 @@ class TestClassifyDisturbance(unittest.TestCase):
         )
         self.assertEqual(result, "head_turn")
 
+    def test_classify_disturbance_temporal_jerk_ignores_steady_mount_pitch(self):
+        """Large steady tilt with small frame-to-frame jerk should remain 'steady'."""
+        result = classify_disturbance(
+            pan_px=1.0,
+            tilt_px=24.0,
+            roll_deg=0.4,
+            inlier_ratio=0.8,
+            epipolar_inlier_ratio=0.9,
+            prev_tilt_px=22.0,
+            tilt_jerk_thresh=12.0,
+        )
+        self.assertEqual(result, "steady")
+
+    def test_classify_disturbance_temporal_jerk_triggers_on_bump(self):
+        """Sudden pitch jump exceeding tilt_jerk_thresh should trigger 'severe_shake_or_bump'."""
+        result = classify_disturbance(
+            pan_px=1.0,
+            tilt_px=25.0,
+            roll_deg=0.4,
+            inlier_ratio=0.8,
+            epipolar_inlier_ratio=0.9,
+            prev_tilt_px=8.0,
+            tilt_jerk_thresh=12.0,
+        )
+        self.assertEqual(result, "severe_shake_or_bump")
+
     def test_classify_disturbance_severe_shake_or_bump(self):
         """Test returns 'severe_shake_or_bump' for large tilt or roll."""
         # Test with large tilt

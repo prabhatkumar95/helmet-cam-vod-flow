@@ -23,8 +23,8 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - **Tests**: `26 / 26` unit tests passing (`python -m unittest discover -s tests`).
 
 ## Next Steps on Resume
-1. Render a fresh **`RAFT-Small` + `PyrLK` portfolio demo video** using the top mined on-road clips (fix header banner `fontScale` from `0.62` → `0.50`).
-2. Switch `severe_shake_or_bump` detection in `src/features/ego_motion_comp.py` to **temporal jerk** (`|tilt_t - tilt_{t-1}|`) to separate real potholes from camera mount pitch.
+1. ~~Render a fresh **`RAFT-Small` + `PyrLK` portfolio demo video** using the top mined on-road clips (fix header banner `fontScale` from `0.62` → `0.50`).~~ *(Done 2026-12-28: `54.4 FPS` combined, `30.0s` MP4.)*
+2. ~~Switch `severe_shake_or_bump` detection in `src/features/ego_motion_comp.py` to **temporal jerk** (`|tilt_t - tilt_{t-1}|`) to separate real potholes from camera mount pitch.~~ *(Done 2026-12-28: bump flags dropped `51.6% → 8.2%`, `-84%` false alarms; `28/28` tests passing.)*
 3. Curate a small **gold human-verified test slice** from the `20` held-out `test` candidates in `runs/full_mining/raft_refined_candidates.json` (zero date leakage).
 4. Build and evaluate the **5×2 sector-hazard baseline** + end-to-end latency report.
 

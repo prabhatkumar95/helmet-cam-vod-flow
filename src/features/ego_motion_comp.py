@@ -38,9 +38,10 @@ class EgoMotionEstimate:
     homography_res_median_mag: float
     epipolar_median_err: float
     disturbance_flag: str  # steady | head_turn | severe_shake_or_bump | high_parallax | unreliable_fit
+    tilt_jerk_px: Optional[float] = None  # |tilt_t - tilt_{t-1}| when sequential prev_tilt_px is supplied
 
     def to_dict(self) -> Dict:
-        return {
+        out = {
             "pan_px": round(self.pan_px, 2),
             "tilt_px": round(self.tilt_px, 2),
             "roll_deg": round(self.roll_deg, 2),
@@ -53,6 +54,9 @@ class EgoMotionEstimate:
             "epipolar_median_err": round(self.epipolar_median_err, 2),
             "disturbance_flag": self.disturbance_flag,
         }
+        if self.tilt_jerk_px is not None:
+            out["tilt_jerk_px"] = round(self.tilt_jerk_px, 2)
+        return out
 
 
 def make_ego_mask(h: int, w: int, bottom_frac: float = 0.12) -> np.ndarray:
@@ -73,11 +77,24 @@ def classify_disturbance(
     tilt_thresh: float = 10.0,
     roll_thresh: float = 2.0,
     min_inlier_ratio: float = 0.35,
+    prev_tilt_px: Optional[float] = None,
+    tilt_jerk_thresh: float = 12.0,
 ) -> str:
-    """Simple, interpretable rule-based camera disturbance flag (SOTIF-style proxy)."""
+    """
+    Simple, interpretable rule-based camera disturbance flag (SOTIF-style proxy).
+
+    When `prev_tilt_px` is supplied (sequential video mode), bumps/shake are detected
+    via temporal pitch jerk `|tilt_t - tilt_{t-1}| >= tilt_jerk_thresh` instead of raw
+    `abs(tilt_px)`, avoiding false alarms caused by a steady downward helmet-cam mount angle.
+    """
     if epipolar_inlier_ratio < min_inlier_ratio and inlier_ratio < min_inlier_ratio:
         return "unreliable_fit"
-    if abs(tilt_px) >= tilt_thresh or abs(roll_deg) >= roll_thresh:
+    is_pitch_shock = (
+        abs(tilt_px - prev_tilt_px) >= tilt_jerk_thresh
+        if prev_tilt_px is not None
+        else abs(tilt_px) >= tilt_thresh
+    )
+    if is_pitch_shock or abs(roll_deg) >= roll_thresh:
         return "severe_shake_or_bump"
     if abs(pan_px) >= pan_thresh:
         return "head_turn"
@@ -123,6 +140,8 @@ def compute_ego_compensated_flow(
     epipolar_thresh: float = 1.5,
     ignore_bottom_frac: float = 0.12,
     ignore_top_frac: float = 0.0,
+    prev_tilt_px: Optional[float] = None,
+    tilt_jerk_thresh: float = 12.0,
 ) -> EgoMotionEstimate:
     """
     Estimate multi-axis ego-motion from a dense optical flow field using both
@@ -223,7 +242,16 @@ def compute_ego_compensated_flow(
     hom_res_med = float(np.median(np.hypot(residual_flow[..., 0], residual_flow[..., 1])[ego_mask]))
     epi_med = float(np.median(epi_res[ego_mask]))
 
-    flag = classify_disturbance(pan_px, tilt_px, roll_deg, inlier_ratio, epi_inlier_ratio)
+    tilt_jerk_px = abs(tilt_px - prev_tilt_px) if prev_tilt_px is not None else None
+    flag = classify_disturbance(
+        pan_px,
+        tilt_px,
+        roll_deg,
+        inlier_ratio,
+        epi_inlier_ratio,
+        prev_tilt_px=prev_tilt_px,
+        tilt_jerk_thresh=tilt_jerk_thresh,
+    )
 
     return EgoMotionEstimate(
         homography=H,
@@ -242,6 +270,7 @@ def compute_ego_compensated_flow(
         homography_res_median_mag=hom_res_med,
         epipolar_median_err=epi_med,
         disturbance_flag=flag,
+        tilt_jerk_px=tilt_jerk_px,
     )
 
 
