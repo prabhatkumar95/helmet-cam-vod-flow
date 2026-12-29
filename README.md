@@ -6,7 +6,14 @@ Most ADAS perception pipelines assume a fixed windshield camera and structured l
 
 ---
 
-## 🎥 Demo: Ego-Compensated Traffic Dynamics & Focus Direction
+## 🎥 Demos
+
+### 1. Tesla-Style Rider Surround BEV (Fast Flat-Ground vs. Depth Anything V2)
+![Tesla-style BEV Rider Surround HUD comparison](docs/assets/tesla_bev_compare.gif)
+
+*3-pane comparison across 4 held-out `test` clips (`steady_day`, `head_turn`, `night_glare`, `dense_mixed`): Helmet-Cam RGB (left) · Fast flat-ground BEV (`53.9 FPS`, middle) · `Depth Anything V2 Small` BEV (right). Stylized icons include yellow-striped **auto-rickshaws**, motorcycles, cars, trucks/buses, and pedestrians with motion-intent halos and an EMA-steered ego focus ribbon. See [tesla_bev_surround_hud.md](docs/experiments/tesla_bev_surround_hud.md).*
+
+### 2. Ego-Compensated Traffic Dynamics & Focus Direction
 ![Ego-compensated Indian traffic-dynamics demo](docs/assets/traffic_dynamics_demo.gif)
 
 *Left: Fused `YOLO11x + YOLOWorld-X` (`auto_rickshaw` in magenta) + `ByteTrack` with `PyrLK` homography-compensated `1.5 s` trails & top-6 salient motion tags. Right: EMA-smoothed focus-direction heatmap. Shown across 3 held-out `test` clips (`head_turn`, `night_glare`, `dense_mixed`).*
@@ -53,7 +60,8 @@ flowchart LR
 | **EMA Temporal Stability** | Adjacent-frame `CC` **`0.8523 → 0.9703`**, CoM jitter **`30.57 → 12.17 px` (`−60.2%`)** | [traffic_dynamics_prototype.md](docs/experiments/traffic_dynamics_prototype.md) |
 | **Locked Baseline (`gazeahead_traj`)** | `540` held-out `test` frames: **`adj_CC = 0.9941`**, CoM jitter **`8.52 px`** (`6/6` steadier than `+RAFT`) | [focus_direction_fusion_ablation.md](docs/experiments/focus_direction_fusion_ablation.md) |
 | **Real-Time Latency Profile** | `160×90` HM (`14.7×` faster): teacher **`53.9 FPS`** (`world` stride-3), lightweight **`88.9 FPS`** (`yolov8n`) | [realtime_latency_profile.md](docs/experiments/realtime_latency_profile.md) |
-| **Automated Test Suite** | **`133 / 133` unit tests passing** in `0.082s` (`python -m unittest discover -s tests`) | `tests/` |
+| **Tesla-Style BEV Surround HUD** | `60 s` (`4 × 15 s`) dual mode (`Flat-Ground` vs `Depth Anything V2`), **`660` `auto_rickshaw` obs**, **`51.7s` total** | [tesla_bev_surround_hud.md](docs/experiments/tesla_bev_surround_hud.md) |
+| **Automated Test Suite** | **`154 / 154` unit tests passing** in `0.121s` (`python -m unittest discover -s tests`) | `tests/` |
 
 ---
 
@@ -77,6 +85,7 @@ flowchart LR
 - [Traffic-Dynamics Prototype](docs/experiments/traffic_dynamics_prototype.md) — Rolling ego state, Indian-class `ByteTrack`, ego-compensated trails & EMA lift.
 - [Focus-Direction Fusion Ablation](docs/experiments/focus_direction_fusion_ablation.md) — 4-way val pilot + 6-clip held-out `test` blind check locking `gazeahead_traj`.
 - [Real-Time Latency Profile](docs/experiments/realtime_latency_profile.md) — Per-stage RTX 3090 profiling (`14.7×` heatmap speedup; `53.9–88.9 FPS` modes).
+- [Tesla-Style BEV Surround HUD](docs/experiments/tesla_bev_surround_hud.md) — Dual-mode dark-mode BEV (`Fast Flat-Ground` vs `Depth Anything V2 Small`) across 4 held-out `test` clips.
 
 ---
 
