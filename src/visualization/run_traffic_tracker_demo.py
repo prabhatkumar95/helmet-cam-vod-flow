@@ -83,6 +83,8 @@ def main():
     parser.add_argument("--conf", type=float, default=0.30)
     parser.add_argument("--trail-seconds", type=float, default=1.5)
     parser.add_argument("--max-labels", type=int, default=6, help="Draw text labels only for top-K salient actors.")
+    parser.add_argument("--world-stride", type=int, default=1, help="Run YOLOWorld-X every N frames (reuse cached boxes between).")
+    parser.add_argument("--heatmap-size", type=str, default="640x360", help="Trajectory heatmap grid size WxH (e.g. 160x90 for 14.7x speedup).")
     parser.add_argument(
         "--ego-comp-tracks",
         action="store_true",
@@ -114,6 +116,7 @@ def main():
         print(f"Using detector: {weights_p.name} on device={device} for {len(clips)} test clips...")
 
     pw, ph = 640, 360
+    hm_w, hm_h = [int(v) for v in args.heatmap_size.lower().split("x")]
     header_h = 40
     out_w, out_h = pw * 2, ph + header_h
     video_path = out_dir / "traffic_understanding_demo.mp4"
@@ -165,6 +168,7 @@ def main():
         unique_tracks = set()
         raw_prev_map = ema_prev_map = None
         raw_prev_com = ema_prev_com = None
+        cached_detsw: List[Dict] = []
         best_preview = None
         best_preview_score = -1
 
@@ -206,14 +210,24 @@ def main():
                     half=(device != "cpu"),
                     verbose=False,
                 )[0]
-                resw = world_model.predict(
-                    bgr,
-                    conf=0.25,
-                    imgsz=640,
-                    device=device,
-                    half=(device != "cpu"),
-                    verbose=False,
-                )[0]
+                if k % max(1, args.world_stride) == 0:
+                    resw = world_model.predict(
+                        bgr,
+                        conf=0.25,
+                        imgsz=640,
+                        device=device,
+                        half=(device != "cpu"),
+                        verbose=False,
+                    )[0]
+                    cached_detsw = []
+                    if resw.boxes is not None and len(resw.boxes) > 0:
+                        for b, c, cid in zip(
+                            resw.boxes.xyxy.cpu().numpy(),
+                            resw.boxes.conf.cpu().numpy(),
+                            resw.boxes.cls.int().cpu().numpy(),
+                        ):
+                            cached_detsw.append({"class": str(world_model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
+                detsw = cached_detsw
                 dets11 = []
                 if res11.boxes is not None and len(res11.boxes) > 0:
                     for b, c, cid in zip(
@@ -222,14 +236,6 @@ def main():
                         res11.boxes.cls.int().cpu().numpy(),
                     ):
                         dets11.append({"class": str(model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
-                detsw = []
-                if resw.boxes is not None and len(resw.boxes) > 0:
-                    for b, c, cid in zip(
-                        resw.boxes.xyxy.cpu().numpy(),
-                        resw.boxes.conf.cpu().numpy(),
-                        resw.boxes.cls.int().cpu().numpy(),
-                    ):
-                        detsw.append({"class": str(world_model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
                 _, packed_boxes = fuse_and_pack_detections(dets11, detsw, bottom_mask_y=mask_y)
                 tracked = fused_tracker.update(packed_boxes, img=bgr)
                 # tracked rows: [x1, y1, x2, y2, track_id, score, cls_id, idx]
@@ -279,8 +285,25 @@ def main():
             traffic_counts[t_reg] += 1
 
             # 3. Trajectory-driven focus-direction heatmap (raw vs EMA-smoothed)
-            raw_map = build_trajectory_attention_map(ph, pw, active_states, sigma_frac=0.09)
-            ema_map = smoother.update(raw_map)
+            if (hm_w, hm_h) != (pw, ph):
+                sx_hm, sy_hm = hm_w / float(pw), hm_h / float(ph)
+                hm_states = [
+                    type(st)(
+                        **{
+                            **st.__dict__,
+                            "proj_x": st.proj_x * sx_hm,
+                            "proj_y": st.proj_y * sy_hm,
+                        }
+                    )
+                    for st in active_states
+                ]
+                raw_low = build_trajectory_attention_map(hm_h, hm_w, hm_states, sigma_frac=0.09)
+                ema_low = smoother.update(raw_low)
+                raw_map = cv2.resize(raw_low, (pw, ph), interpolation=cv2.INTER_LINEAR)
+                ema_map = cv2.resize(ema_low, (pw, ph), interpolation=cv2.INTER_LINEAR)
+            else:
+                raw_map = build_trajectory_attention_map(ph, pw, active_states, sigma_frac=0.09)
+                ema_map = smoother.update(raw_map)
 
             raw_com = center_of_mass(raw_map)
             ema_com = center_of_mass(ema_map)
@@ -393,6 +416,8 @@ def main():
         "detector": f"{weights_p.name}+{world_weights_p.name}" if use_fused else weights_p.name,
         "fuse_indian_classes": use_fused,
         "ego_comp_tracks": bool(args.ego_comp_tracks),
+        "world_stride": int(args.world_stride),
+        "heatmap_size": f"{hm_w}x{hm_h}",
         "trail_seconds": args.trail_seconds,
         "max_labels": args.max_labels,
         "ema_alpha": args.ema_alpha,

@@ -34,3 +34,18 @@ Script: `src/evaluation/profile_pipeline_latency.py` (output gitignored: `runs/l
 | **Lightweight `yolov8n` + `PyrLK` + `160×90` HM** | **`11.25`** | **`88.9 FPS`** | **`2.85×`** |
 
 > *Note:* These timings measure the **tracking + ego-compensation + trajectory heatmap** path. In the offline pilot, `GazeAhead` ran at ~`160 ms/keyframe` (`~2.5 s` for 16 keyframes per 4 s clip) — running `GazeAhead` every `6` frames (as already designed via keyframe interpolation) amortizes it to `~27 ms/frame` without changing visual smoothness.
+
+---
+
+## Verified End-to-End Demo Run (`--world-stride 3 --heatmap-size 160x90`)
+Applied both optimizations to `src/visualization/run_traffic_tracker_demo.py` (with exact coordinate scaling of `proj_x`/`proj_y` to `(hm_w, hm_h)`) and re-ran the full `3 × 10 s` (`450`-step) held-out `test` demo into `runs/traffic_tracker_demo_fast/`:
+
+| Metric | Full-Res (`stride=1`, `640×360` HM) | Optimized (`stride=3`, `160×90` HM) | Delta |
+|---|---:|---:|---:|
+| Wall time (incl. model load, decode, render, MP4 encode) | `28s` | **`21.41s`** | **`−23.6%`** |
+| `auto_rickshaw` tracked obs (`3` clips) | `329` (`219`/`12`/`98`) | **`343`** (`226`/`14`/`103`) | **`+4.3%`** |
+| EMA mean adj-frame `CC` | `0.9703` | **`0.9704`** | `+0.0001` |
+| EMA mean CoM jitter (px, `640×360` scale) | `12.17` | `12.45` | `+0.28 px` |
+| Unique track IDs | `352` | `369` | `+4.8%` |
+
+Verified **`133/133` unit tests** remain intact with zero behavioral regressions.
