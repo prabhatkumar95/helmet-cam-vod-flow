@@ -23,7 +23,8 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - **5×2 Sector Baseline & SOTA Silver Labels**: Alert rate cut **`70.2% → 6.0%`** (`21.0 FPS` E2E, [sector_hazard_baseline.md](experiments/sector_hazard_baseline.md)); fused `yolo11x + yoloworld_x` (`4,476` boxes, `165` `auto_rickshaw`, **`128` COCO overrides**, [sota_preannotation.md](experiments/sota_preannotation.md)); confirmed static-box occupancy ≠ dynamic hazard (`AUC=0.470`).
 - **Rider-Attention CVAT & Road-Reference Pilots**: Completed blind (`n=5`) + `GazeAhead` assisted (`n=5`) CVAT reviews, rendered temporal heatmap overlays, and tested a pavement-seam road-forward cue (`+0.97 pp` corridor mass, `16.1 px` median peak shift — [rider_attention_cvat.md](experiments/rider_attention_cvat.md)).
 - **Long-Term Traffic-Dynamics Prototype**: Added rolling `PyrLK` ego state, fused `YOLO11x + yolov8x-worldv2 → ByteTrack` (`329` `auto_rickshaw` obs, `−12.2%` ID fragmentation), **ego-compensated `TrackBuffer` trails** (false `crossing_in` **`−37.4%` to `−74.3%`**, false `parallel` **`−46.3%` to `−60.2%`**), and EMA focus-direction heatmap (`adj_CC`: `0.8523 → 0.9703`, CoM jitter: `30.57 → 12.17 px` / `−60.2%`; [traffic_dynamics_prototype.md](experiments/traffic_dynamics_prototype.md)).
-- **Tests**: `102 / 102` unit tests passing (`python -m unittest discover -s tests`).
+- **Focus-Direction Fusion Ablation (Locked Baseline)**: Tested `Center` vs `GazeAhead` vs `GazeAhead + ego-compensated fused tracks` vs `+ gated RAFT-Small` across `270` val + `540` held-out `test` frames ([focus_direction_fusion_ablation.md](experiments/focus_direction_fusion_ablation.md)). Locked **`gazeahead_traj`** (`adj_CC=0.9941`, jitter `8.52 px`); dropped gated `RAFT-Small` from the default path (`92.8%` identical top bin, visually indistinguishable, `+13.6%` jitter).
+- **Tests**: `133 / 133` unit tests passing (`python -m unittest discover -s tests`).
 
 ## Next Steps on Resume
 1. ~~Render a fresh **`RAFT-Small` + `PyrLK` portfolio demo video** using the top mined on-road clips (fix header banner `fontScale` from `0.62` → `0.50`).~~ *(Done 2026-12-28: `54.4 FPS` combined, `30.0s` MP4.)*
@@ -44,5 +45,6 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - [SOTA Pre-Annotation & Fusion](experiments/sota_preannotation.md): `yolo11x` + `yolov8x-worldv2` comparison, silver fusion, and static-box ROC sweep.
 - [Rider-Attention CVAT & Road Reference](experiments/rider_attention_cvat.md): Blind/assisted CVAT pilots, `GazeAhead` temporal overlays, and pavement-seam cue comparison.
 - [Long-Term Traffic-Dynamics Prototype](experiments/traffic_dynamics_prototype.md): Rolling ego state, `YOLO11x + ByteTrack` trails, EMA stability lift, and qualitative audit findings.
+- [Focus-Direction Fusion Ablation](experiments/focus_direction_fusion_ablation.md): 4-way val pilot + 6-clip held-out `test` blind check locking `gazeahead_traj` baseline.
 - [Base Configurations](../config/base/default.yaml): Default hyperparameters and paths.
 - [Project Rules](../GEMINI.md): Core mandates for the workspace.
