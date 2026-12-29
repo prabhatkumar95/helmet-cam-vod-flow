@@ -20,7 +20,7 @@
 
 ## Explore
 - **[docs/README.md](docs/README.md)** — Architecture diagram, full benchmark table, honest negative results & experiment index
-- **[docs/demos.md](docs/demos.md)** — Gallery of all 3 demos (360° HUD, Surround BEV, Focus-Direction Heatmap) + commands
+- **[docs/demos.md](docs/demos.md)** — Gallery of all 3 GIF demos + **[2-min privacy-blurred showcase videos (`v1.0-demos`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/tag/v1.0-demos)**
 - **[src/README.md](src/README.md)** — Codebase module map (`features/`, `evaluation/`, `visualization/`, etc.)
 - **[data/README.md](data/README.md)** — Dataset stats, leak-free grouped splits & privacy rules
 
