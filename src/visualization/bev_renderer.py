@@ -324,3 +324,139 @@ def render_tesla_bev_panel(
             cv2.LINE_AA,
         )
     return canvas
+
+
+def _draw_ghost_icon(
+    canvas: np.ndarray,
+    px: int,
+    py: int,
+    cls_name: str,
+    confidence: float,
+) -> None:
+    """Draw a translucent fading memory-only icon outside the live forward camera cone."""
+    alpha = float(np.clip(0.18 + 0.55 * confidence, 0.12, 0.72))
+    overlay = canvas.copy()
+    col = (180, 190, 210)
+    rad = 10 if cls_name in ("car", "truck", "bus", "auto_rickshaw") else 6
+    cv2.circle(overlay, (px, py), rad, col, 1, cv2.LINE_AA)
+    cv2.circle(overlay, (px, py), max(2, rad - 4), (110, 120, 140), -1, cv2.LINE_AA)
+    cv2.addWeighted(overlay, alpha, canvas, 1.0 - alpha, 0, canvas)
+
+
+def render_surround_360_hud(
+    canvas_w: int,
+    canvas_h: int,
+    actors: Sequence[Dict],
+    ego_regime: str,
+    traffic_regime: str,
+    focus_com_x_norm: float = 0.0,
+    warning_state=None,
+    max_fwd_m: float = 28.0,
+    max_rear_m: float = 10.0,
+    max_lat_m: float = 11.5,
+) -> np.ndarray:
+    """
+    Render an ego-centered approximate 360-degree Rider Surround HUD:
+      - Bright forward cone = live camera observations (`is_memory=False`)
+      - Shaded side/rear zone = decaying temporal memory ghosts (`is_memory=True`)
+      - Directional 3-tier warning arcs (`LEFT` / `CENTER` / `RIGHT`) around ego bike
+    """
+    canvas = np.full((canvas_h, canvas_w, 3), BG_COLOR, dtype=np.uint8)
+    ego_px = canvas_w // 2
+    top_pad, bot_pad = 48, 28
+    usable_h = max(canvas_h - top_pad - bot_pad, 1.0)
+    total_m = max_fwd_m + max_rear_m
+    px_per_m_y = usable_h / max(total_m, 1.0)
+    px_per_m_x = (canvas_w * 0.45) / max(max_lat_m, 1.0)
+    ego_py = int(round(top_pad + max_fwd_m * px_per_m_y))
+
+    def to_px(lat_m: float, fwd_m: float) -> Tuple[int, int]:
+        return int(round(ego_px + lat_m * px_per_m_x)), int(round(ego_py - fwd_m * px_per_m_y))
+
+    # Bright live forward camera frustum cone vs dark rear/side memory zone
+    tl = to_px(-max_fwd_m * 0.50, max_fwd_m)
+    tr = to_px(max_fwd_m * 0.50, max_fwd_m)
+    cv2.fillConvexPoly(canvas, np.array([tl, tr, (ego_px, ego_py)], dtype=np.int32), (38, 30, 24), cv2.LINE_AA)
+    cv2.line(canvas, (ego_px, ego_py), tl, (78, 66, 56), 1, cv2.LINE_AA)
+    cv2.line(canvas, (ego_px, ego_py), tr, (78, 66, 56), 1, cv2.LINE_AA)
+
+    # Full 360-degree distance rings (5 m / 10 m / 18 m / 25 m)
+    for dm in (5, 10, 18, 25):
+        ry = int(round(dm * px_per_m_y))
+        rx = int(round(dm * px_per_m_x))
+        if dm <= 10:
+            cv2.ellipse(canvas, (ego_px, ego_py), (rx, ry), 0.0, 0.0, 360.0, (54, 46, 40), 1, cv2.LINE_AA)
+        else:
+            cv2.ellipse(canvas, (ego_px, ego_py), (rx, ry), 0.0, 215.0, 325.0, (54, 46, 40), 1, cv2.LINE_AA)
+        cv2.putText(canvas, f"{dm}m", (ego_px + int(rx * 0.52), ego_py - int(ry * 0.82)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.32, TEXT_MUTED, 1, cv2.LINE_AA)
+
+    # Rear memory label
+    cv2.putText(canvas, "APPROX. 360 MEMORY", (ego_px - 58, canvas_h - 32),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.30, (120, 114, 108), 1, cv2.LINE_AA)
+
+    # 3-tier directional warning arcs around ego bike
+    if warning_state is not None:
+        sec_angles = {"LEFT": (150.0, 232.0), "CENTER": (235.0, 305.0), "RIGHT": (308.0, 390.0)}
+        for sec, (a1, a2) in sec_angles.items():
+            tier = int(warning_state.active_sectors.get(sec, 0))
+            if tier <= 0:
+                continue
+            wcol = (64, 175, 255) if tier == 1 else (70, 70, 255)
+            thick = 5 if tier == 1 else 9
+            alpha = 0.45 if tier == 1 else 0.72
+            ov = canvas.copy()
+            cv2.ellipse(ov, (ego_px, ego_py), (46, 46), 0.0, a1, a2, wcol, thick, cv2.LINE_AA)
+            cv2.addWeighted(ov, alpha, canvas, 1.0 - alpha, 0, canvas)
+
+    # Split live actors vs fading memory ghosts
+    ghosts = [a for a in actors if a.get("is_memory", False)]
+    live = sorted([a for a in actors if not a.get("is_memory", False)], key=lambda a: float(a.get("fwd_m", 0.0)), reverse=True)
+
+    for act in ghosts:
+        px, py = to_px(float(act["lat_m"]), float(act["fwd_m"]))
+        if 12 <= px < canvas_w - 12 and top_pad <= py < canvas_h - bot_pad:
+            _draw_ghost_icon(canvas, px, py, str(act.get("cls_name", "person")), float(act.get("confidence", 0.4)))
+
+    for act in live:
+        col = TAG_COLORS_BGR.get(act.get("motion_tag", "stationary"), (122, 112, 102))
+        px, py = to_px(float(act["lat_m"]), float(act["fwd_m"]))
+        if not (12 <= px < canvas_w - 12 and top_pad <= py < canvas_h - bot_pad):
+            continue
+        proj = act.get("proj_bev")
+        if proj is not None and act.get("motion_tag") in ("approaching", "crossing_in"):
+            qx, qy = to_px(float(proj[0]), float(proj[1]))
+            dx, dy = qx - px, qy - py
+            dlen = float(np.hypot(dx, dy))
+            if dlen > 4.0:
+                if dlen > 36.0:
+                    sc = 36.0 / dlen
+                    qx, qy = int(round(px + dx * sc)), int(round(py + dy * sc))
+                qx = int(np.clip(qx, 10, canvas_w - 10))
+                qy = int(np.clip(qy, top_pad, canvas_h - bot_pad))
+                cv2.arrowedLine(canvas, (px, py), (qx, qy), col, 2, cv2.LINE_AA, tipLength=0.35)
+        _draw_actor_icon(canvas, px, py, str(act.get("cls_name", "person")), col, str(act.get("motion_tag", "stationary")))
+
+    _draw_ego_motorcycle(canvas, ego_px, ego_py, focus_com_x_norm, ego_regime)
+
+    # Top status pills + active warning banner
+    x_cur = 10
+    x_cur = _draw_rounded_pill(canvas, x_cur, 10, ego_regime.replace("_", " ").upper(), EGO_COLORS_BGR.get(ego_regime, (155, 230, 120)), font_scale=0.36)
+    x_cur = _draw_rounded_pill(canvas, x_cur, 10, f"{len(live)}+{len(ghosts)}G", (210, 205, 195), font_scale=0.36)
+    if warning_state is not None and warning_state.tier > 0:
+        wcol = (64, 175, 255) if warning_state.tier == 1 else (70, 70, 255)
+        _draw_rounded_pill(canvas, x_cur, 10, warning_state.message, wcol, font_scale=0.38)
+    else:
+        _draw_rounded_pill(canvas, x_cur, 10, "CLEAR", (130, 220, 130), font_scale=0.36)
+
+    cv2.putText(
+        canvas,
+        "SOLID: live camera  |  GHOST: decaying memory  |  AMBER: check  RED: alert",
+        (12, canvas_h - 10),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.31,
+        TEXT_MUTED,
+        1,
+        cv2.LINE_AA,
+    )
+    return canvas

@@ -8,12 +8,17 @@ Most ADAS perception pipelines assume a fixed windshield camera and structured l
 
 ## 🎥 Demos
 
-### 1. Tesla-Style Rider Surround BEV (Fast Flat-Ground vs. Depth Anything V2)
+### 1. Approximate 360° Rider Surround HUD + Calm 3-Tier Warnings
+![Approximate 360° Rider Surround HUD with 3-tier warnings](docs/assets/surround_360_demo.gif)
+
+*Ego-centered approximate 360° surround view across 4 held-out `test` clips (`60 s`, `4 × 15 s`, merged rider+two-wheeler units + `Depth Anything V2 Small`): solid icons inside the bright forward cone are live detections; translucent fading ghosts represent decaying temporal memory rotated by `PyrLK` head-yaw. Calm 3-tier warnings fire active red alerts on only **`3.8%`** of frames. See [surround_360_warnings.md](docs/experiments/surround_360_warnings.md).*
+
+### 2. Tesla-Style Rider Surround BEV (Fast Flat-Ground vs. Depth Anything V2)
 ![Tesla-style BEV Rider Surround HUD comparison](docs/assets/tesla_bev_compare.gif)
 
 *3-pane comparison across 4 held-out `test` clips (`steady_day`, `head_turn`, `night_glare`, `dense_mixed`): Helmet-Cam RGB (left) · Fast flat-ground BEV (`53.9 FPS`, middle) · `Depth Anything V2 Small` BEV (right). Stylized icons include yellow-striped **auto-rickshaws**, motorcycles, cars, trucks/buses, and pedestrians with motion-intent halos and an EMA-steered ego focus ribbon. See [tesla_bev_surround_hud.md](docs/experiments/tesla_bev_surround_hud.md).*
 
-### 2. Ego-Compensated Traffic Dynamics & Focus Direction
+### 3. Ego-Compensated Traffic Dynamics & Focus Direction
 ![Ego-compensated Indian traffic-dynamics demo](docs/assets/traffic_dynamics_demo.gif)
 
 *Left: Fused `YOLO11x + YOLOWorld-X` (`auto_rickshaw` in magenta) + `ByteTrack` with `PyrLK` homography-compensated `1.5 s` trails & top-6 salient motion tags. Right: EMA-smoothed focus-direction heatmap. Shown across 3 held-out `test` clips (`head_turn`, `night_glare`, `dense_mixed`).*
@@ -61,7 +66,8 @@ flowchart LR
 | **Locked Baseline (`gazeahead_traj`)** | `540` held-out `test` frames: **`adj_CC = 0.9941`**, CoM jitter **`8.52 px`** (`6/6` steadier than `+RAFT`) | [focus_direction_fusion_ablation.md](docs/experiments/focus_direction_fusion_ablation.md) |
 | **Real-Time Latency Profile** | `160×90` HM (`14.7×` faster): teacher **`53.9 FPS`** (`world` stride-3), lightweight **`88.9 FPS`** (`yolov8n`) | [realtime_latency_profile.md](docs/experiments/realtime_latency_profile.md) |
 | **Tesla-Style BEV Surround HUD** | `60 s` (`4 × 15 s`) dual mode (`Flat-Ground` vs `Depth Anything V2`), **`665` `auto_rickshaw` obs**, **`−86.7%` duplicate `person` tracks** | [tesla_bev_surround_hud.md](docs/experiments/tesla_bev_surround_hud.md) |
-| **Automated Test Suite** | **`160 / 160` unit tests passing** in `0.113s` (`python -m unittest discover -s tests`) | `tests/` |
+| **360° Memory & 3-Tier Warnings** | `900` frames: Tier-0 `47.7%`, Tier-1 amber `48.6%`, **Tier-2 red alerts only `3.8%`** (`43.97s` wall time) | [surround_360_warnings.md](docs/experiments/surround_360_warnings.md) |
+| **Automated Test Suite** | **`174 / 174` unit tests passing** in `0.090s` (`python -m unittest discover -s tests`) | `tests/` |
 
 ---
 
@@ -86,6 +92,7 @@ flowchart LR
 - [Focus-Direction Fusion Ablation](docs/experiments/focus_direction_fusion_ablation.md) — 4-way val pilot + 6-clip held-out `test` blind check locking `gazeahead_traj`.
 - [Real-Time Latency Profile](docs/experiments/realtime_latency_profile.md) — Per-stage RTX 3090 profiling (`14.7×` heatmap speedup; `53.9–88.9 FPS` modes).
 - [Tesla-Style BEV Surround HUD](docs/experiments/tesla_bev_surround_hud.md) — Dual-mode dark-mode BEV (`Fast Flat-Ground` vs `Depth Anything V2 Small`) across 4 held-out `test` clips.
+- [360° Memory & 3-Tier Warnings](docs/experiments/surround_360_warnings.md) — Decaying ghost memory ring rotated by `PyrLK` head-yaw + hysteresis warning engine (`3.8%` Tier-2 alert rate).
 
 ---
 
