@@ -24,6 +24,7 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - **Rider-Attention CVAT & Road-Reference Pilots**: Completed blind (`n=5`) + `GazeAhead` assisted (`n=5`) CVAT reviews, rendered temporal heatmap overlays, and tested a pavement-seam road-forward cue (`+0.97 pp` corridor mass, `16.1 px` median peak shift — [rider_attention_cvat.md](experiments/rider_attention_cvat.md)).
 - **Long-Term Traffic-Dynamics Prototype**: Added rolling `PyrLK` ego state, fused `YOLO11x + yolov8x-worldv2 → ByteTrack` (`329` `auto_rickshaw` obs, `−12.2%` ID fragmentation), **ego-compensated `TrackBuffer` trails** (false `crossing_in` **`−37.4%` to `−74.3%`**, false `parallel` **`−46.3%` to `−60.2%`**), and EMA focus-direction heatmap (`adj_CC`: `0.8523 → 0.9703`, CoM jitter: `30.57 → 12.17 px` / `−60.2%`; [traffic_dynamics_prototype.md](experiments/traffic_dynamics_prototype.md)).
 - **Focus-Direction Fusion Ablation (Locked Baseline)**: Tested `Center` vs `GazeAhead` vs `GazeAhead + ego-compensated fused tracks` vs `+ gated RAFT-Small` across `270` val + `540` held-out `test` frames ([focus_direction_fusion_ablation.md](experiments/focus_direction_fusion_ablation.md)). Locked **`gazeahead_traj`** (`adj_CC=0.9941`, jitter `8.52 px`); dropped gated `RAFT-Small` from the default path (`92.8%` identical top bin, visually indistinguishable, `+13.6%` jitter).
+- **Real-Time Latency Profile**: Found `traj_heatmap_640x360` (`8.99 ms`) was the single slowest stage; `160×90` upsampled heatmap cuts it **`14.7×` (`0.61 ms`)** → teacher `53.9 FPS` (`world` stride-3) and lightweight `yolov8n` **`88.9 FPS`** ([realtime_latency_profile.md](experiments/realtime_latency_profile.md)).
 - **Tests**: `133 / 133` unit tests passing (`python -m unittest discover -s tests`).
 
 ## Next Steps on Resume
@@ -46,5 +47,6 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - [Rider-Attention CVAT & Road Reference](experiments/rider_attention_cvat.md): Blind/assisted CVAT pilots, `GazeAhead` temporal overlays, and pavement-seam cue comparison.
 - [Long-Term Traffic-Dynamics Prototype](experiments/traffic_dynamics_prototype.md): Rolling ego state, `YOLO11x + ByteTrack` trails, EMA stability lift, and qualitative audit findings.
 - [Focus-Direction Fusion Ablation](experiments/focus_direction_fusion_ablation.md): 4-way val pilot + 6-clip held-out `test` blind check locking `gazeahead_traj` baseline.
+- [Real-Time Latency Profile](experiments/realtime_latency_profile.md): Per-stage RTX 3090 timings (`31.2 → 53.9 → 88.9 FPS` modes).
 - [Base Configurations](../config/base/default.yaml): Default hyperparameters and paths.
 - [Project Rules](../GEMINI.md): Core mandates for the workspace.

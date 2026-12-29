@@ -52,6 +52,7 @@ flowchart LR
 | **Ego-Compensated `TrackBuffer` Trails** | False `crossing_in` **`−37.4%` (`head_turn`) / `−74.3%` (`night_glare`)**; false `parallel` **`−60.2%` / `−46.3%`** | [traffic_dynamics_prototype.md](docs/experiments/traffic_dynamics_prototype.md) |
 | **EMA Temporal Stability** | Adjacent-frame `CC` **`0.8523 → 0.9703`**, CoM jitter **`30.57 → 12.17 px` (`−60.2%`)** | [traffic_dynamics_prototype.md](docs/experiments/traffic_dynamics_prototype.md) |
 | **Locked Baseline (`gazeahead_traj`)** | `540` held-out `test` frames: **`adj_CC = 0.9941`**, CoM jitter **`8.52 px`** (`6/6` steadier than `+RAFT`) | [focus_direction_fusion_ablation.md](docs/experiments/focus_direction_fusion_ablation.md) |
+| **Real-Time Latency Profile** | `160×90` HM (`14.7×` faster): teacher **`53.9 FPS`** (`world` stride-3), lightweight **`88.9 FPS`** (`yolov8n`) | [realtime_latency_profile.md](docs/experiments/realtime_latency_profile.md) |
 | **Automated Test Suite** | **`133 / 133` unit tests passing** in `0.082s` (`python -m unittest discover -s tests`) | `tests/` |
 
 ---
@@ -75,6 +76,7 @@ flowchart LR
 - [Rider-Attention CVAT & Road Reference](docs/experiments/rider_attention_cvat.md) — Blind/assisted CVAT pilots & pavement-seam cue.
 - [Traffic-Dynamics Prototype](docs/experiments/traffic_dynamics_prototype.md) — Rolling ego state, Indian-class `ByteTrack`, ego-compensated trails & EMA lift.
 - [Focus-Direction Fusion Ablation](docs/experiments/focus_direction_fusion_ablation.md) — 4-way val pilot + 6-clip held-out `test` blind check locking `gazeahead_traj`.
+- [Real-Time Latency Profile](docs/experiments/realtime_latency_profile.md) — Per-stage RTX 3090 profiling (`14.7×` heatmap speedup; `53.9–88.9 FPS` modes).
 
 ---
 
