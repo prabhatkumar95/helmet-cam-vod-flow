@@ -29,11 +29,25 @@ Extend the Tesla-style BEV Rider Surround HUD with two ADAS/SOTIF essentials des
 
 **Key takeaway:** Even across 60 seconds of dense Indian junctions, night glare, and head turns, Tier-2 active alerts fire on only **`3.8%` of frames** — calm and actionable instead of spamming the rider.
 
-**Future polish note:** In very busy junctions (`dense_mixed_traffic`), shortening `max_age_s` (`3.2 → 1.8 s`) or capping max ghosts at `12–16` nearest/newest actors will reduce visual clutter in the rear memory ring when `ByteTrack` occasionally re-IDs occluded vehicles.
+---
+
+## Rider Focus Bubble (`filter_rider_focus`, `--compare-focus`)
+Mimics how a real rider ignores distant/peripheral traffic and tracks only a small actionable bubble:
+- Range gate: `fwd_m ∈ [-6, 15] m`, `|lat_m| <= 7.5 m`.
+- Keeps **top-6 live actors** (prioritizing `approaching`/`crossing_in`, then nearest distance) + **top-5 freshest/nearest memory ghosts** (`confidence >= 0.25`).
+
+Snapshot clutter reduction across `runs/surround_360_focus_compare/preview_grid.png`:
+
+| Slice | Full 360 (`live + ghosts`) | Rider Focus Bubble (`live + ghosts`) | Reduction | Warning Preserved |
+|---|---:|---:|---:|---|
+| `steady_day` | `12 + 29` (`41`) | **`5 + 5` (`10`)** | **`−75.6%`** | `ALERT: CENTER` |
+| `head_turn_day_or_any` | `10 + 35` (`45`) | **`5 + 5` (`10`)** | **`−77.8%`** | `ALERT: CENTER` |
+| `night_glare_traffic` | `9 + 9` (`18`) | **`5 + 3` (`8`)** | **`−55.6%`** | `ALERT: CENTER` |
+| `dense_mixed_traffic` | `13 + 32` (`45`) | **`6 + 5` (`11`)** | **`−75.6%`** | `ALERT: RIGHT` |
 
 ---
 
 ## Committed Asset & Tests
-- Portfolio GIF: [`docs/assets/surround_360_demo.gif`](../assets/surround_360_demo.gif)
-- Unit tests (`tests/test_surround_memory.py`, generated via local `strata/qwen4-35b-a3b-balanced`, verified independently): **`14` tests (`0.001s`)**.
-- Full test suite: **`174 / 174` passing in `0.090s`**.
+- Portfolio GIF: [`docs/assets/surround_360_demo.gif`](../assets/surround_360_demo.gif) (3-pane comparison: `RGB | Full 360 | Rider Focus Bubble` across 4 held-out `test` clips).
+- Unit tests (`tests/test_surround_memory.py`): **`18` tests**.
+- Full test suite: **`178 / 178` passing**.

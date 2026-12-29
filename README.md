@@ -8,10 +8,10 @@ Most ADAS perception pipelines assume a fixed windshield camera and structured l
 
 ## 🎥 Demos
 
-### 1. Approximate 360° Rider Surround HUD + Calm 3-Tier Warnings
-![Approximate 360° Rider Surround HUD with 3-tier warnings](docs/assets/surround_360_demo.gif)
+### 1. Approximate 360° Rider Surround HUD + Rider Focus Bubble + 3-Tier Warnings
+![Approximate 360° Rider Surround HUD: Full vs Rider Focus Bubble](docs/assets/surround_360_demo.gif)
 
-*Ego-centered approximate 360° surround view across 4 held-out `test` clips (`60 s`, `4 × 15 s`, merged rider+two-wheeler units + `Depth Anything V2 Small`): solid icons inside the bright forward cone are live detections; translucent fading ghosts represent decaying temporal memory rotated by `PyrLK` head-yaw. Calm 3-tier warnings fire active red alerts on only **`3.8%`** of frames. See [surround_360_warnings.md](docs/experiments/surround_360_warnings.md).*
+*3-pane view across 4 held-out `test` clips (`60 s`, `4 × 15 s`, merged rider+two-wheeler units + `Depth Anything V2 Small`): Helmet-Cam RGB (left) · Full 360° view (middle) · **Rider Focus Bubble** (`≤ 15 m`, top-6 dynamic/nearest + top-5 freshest ghosts, **`−55.6%` to `−77.8%` clutter**, right). Calm 3-tier warnings fire active red alerts on only **`3.8%`** of frames. See [surround_360_warnings.md](docs/experiments/surround_360_warnings.md).*
 
 ### 2. Tesla-Style Rider Surround BEV (Fast Flat-Ground vs. Depth Anything V2)
 ![Tesla-style BEV Rider Surround HUD comparison](docs/assets/tesla_bev_compare.gif)
@@ -66,8 +66,8 @@ flowchart LR
 | **Locked Baseline (`gazeahead_traj`)** | `540` held-out `test` frames: **`adj_CC = 0.9941`**, CoM jitter **`8.52 px`** (`6/6` steadier than `+RAFT`) | [focus_direction_fusion_ablation.md](docs/experiments/focus_direction_fusion_ablation.md) |
 | **Real-Time Latency Profile** | `160×90` HM (`14.7×` faster): teacher **`53.9 FPS`** (`world` stride-3), lightweight **`88.9 FPS`** (`yolov8n`) | [realtime_latency_profile.md](docs/experiments/realtime_latency_profile.md) |
 | **Tesla-Style BEV Surround HUD** | `60 s` (`4 × 15 s`) dual mode (`Flat-Ground` vs `Depth Anything V2`), **`665` `auto_rickshaw` obs**, **`−86.7%` duplicate `person` tracks** | [tesla_bev_surround_hud.md](docs/experiments/tesla_bev_surround_hud.md) |
-| **360° Memory & 3-Tier Warnings** | `900` frames: Tier-0 `47.7%`, Tier-1 amber `48.6%`, **Tier-2 red alerts only `3.8%`** (`43.97s` wall time) | [surround_360_warnings.md](docs/experiments/surround_360_warnings.md) |
-| **Automated Test Suite** | **`174 / 174` unit tests passing** in `0.090s` (`python -m unittest discover -s tests`) | `tests/` |
+| **360° Memory, Focus Bubble & Warnings** | `900` frames: **Tier-2 red alerts `3.8%`**; Rider Focus Bubble cuts clutter **`−55.6%` to `−77.8%`** | [surround_360_warnings.md](docs/experiments/surround_360_warnings.md) |
+| **Automated Test Suite** | **`178 / 178` unit tests passing** (`python -m unittest discover -s tests`) | `tests/` |
 
 ---
 

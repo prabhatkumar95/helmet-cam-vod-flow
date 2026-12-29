@@ -235,3 +235,48 @@ class SurroundMemory360:
             del self._items[tid]
 
         return list(self._items.values())
+
+
+def filter_rider_focus(
+    actors: Sequence[Dict],
+    max_fwd_m: float = 15.0,
+    min_fwd_m: float = -6.0,
+    max_lat_m: float = 7.5,
+    max_live: int = 6,
+    max_ghosts: int = 5,
+    min_ghost_conf: float = 0.25,
+) -> List[Dict]:
+    """
+    Mimic how a real rider filters chaotic traffic down to a small actionable bubble:
+      - Drops far-away / wide off-axis actors outside `[min_fwd_m, max_fwd_m] x [-max_lat_m, max_lat_m]`
+      - Keeps only top-`max_live` live actors (prioritizing `approaching`/`crossing_in`, then nearest)
+      - Keeps only top-`max_ghosts` freshest/nearest memory ghosts above `min_ghost_conf`
+    """
+    live = []
+    ghosts = []
+    for a in actors:
+        fwd = float(a.get("fwd_m", 99.0))
+        lat = float(a.get("lat_m", 99.0))
+        if not (min_fwd_m <= fwd <= max_fwd_m and abs(lat) <= max_lat_m):
+            continue
+        if a.get("is_memory", False):
+            if float(a.get("confidence", 0.0)) >= min_ghost_conf:
+                ghosts.append(a)
+        else:
+            live.append(a)
+
+    # Prioritize dynamic closing/crossing actors, then closest Euclidean distance
+    live.sort(
+        key=lambda a: (
+            0 if a.get("motion_tag") in ("approaching", "crossing_in") else 1,
+            float(np.hypot(float(a.get("lat_m", 0.0)), max(0.0, float(a.get("fwd_m", 0.0))))),
+        )
+    )
+    # Prioritize highest-confidence (most recently seen), then closest ghosts
+    ghosts.sort(
+        key=lambda a: (
+            -float(a.get("confidence", 0.0)),
+            float(np.hypot(float(a.get("lat_m", 0.0)), float(a.get("fwd_m", 0.0)))),
+        )
+    )
+    return live[: max(0, int(max_live))] + ghosts[: max(0, int(max_ghosts))]

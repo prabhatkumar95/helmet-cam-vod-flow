@@ -13,6 +13,7 @@ from features.surround_memory import (
     SurroundMemory360,
     WarningEngine,
     actor_sector,
+    filter_rider_focus,
 )
 
 
@@ -220,6 +221,42 @@ class TestSurroundMemory360(unittest.TestCase):
         self.assertFalse(by_id[2]["is_memory"])
         self.assertAlmostEqual(by_id[2]["lat_m"], 0.0)
         self.assertAlmostEqual(by_id[2]["fwd_m"], 8.0)
+
+
+class TestFilterRiderFocus(unittest.TestCase):
+    """Tests for the range-gated top-K rider attention bubble filter."""
+
+    def test_drops_far_and_wide_actors(self):
+        actors = [
+            {"track_id": 1, "lat_m": 0.0, "fwd_m": 8.0, "motion_tag": "parallel", "is_memory": False},
+            {"track_id": 2, "lat_m": 0.0, "fwd_m": 22.0, "motion_tag": "approaching", "is_memory": False},
+            {"track_id": 3, "lat_m": 10.0, "fwd_m": 6.0, "motion_tag": "approaching", "is_memory": False},
+            {"track_id": 4, "lat_m": 0.0, "fwd_m": -9.0, "motion_tag": "stationary", "is_memory": True, "confidence": 0.9},
+        ]
+        out = filter_rider_focus(actors, max_fwd_m=15.0, min_fwd_m=-6.0, max_lat_m=7.5)
+        self.assertEqual([a["track_id"] for a in out], [1])
+
+    def test_prioritizes_dynamic_and_caps_live(self):
+        actors = [
+            {"track_id": 1, "lat_m": 0.0, "fwd_m": 3.0, "motion_tag": "stationary", "is_memory": False},
+            {"track_id": 2, "lat_m": 0.0, "fwd_m": 12.0, "motion_tag": "approaching", "is_memory": False},
+            {"track_id": 3, "lat_m": 0.0, "fwd_m": 9.0, "motion_tag": "crossing_in", "is_memory": False},
+        ]
+        out = filter_rider_focus(actors, max_live=2, max_ghosts=0)
+        self.assertEqual([a["track_id"] for a in out], [3, 2])
+
+    def test_caps_ghosts_by_confidence_and_drops_stale(self):
+        actors = [
+            {"track_id": 1, "lat_m": 0.0, "fwd_m": 4.0, "is_memory": True, "confidence": 0.10},
+            {"track_id": 2, "lat_m": 0.0, "fwd_m": 5.0, "is_memory": True, "confidence": 0.90},
+            {"track_id": 3, "lat_m": 0.0, "fwd_m": 3.0, "is_memory": True, "confidence": 0.60},
+            {"track_id": 4, "lat_m": 0.0, "fwd_m": 2.0, "is_memory": True, "confidence": 0.40},
+        ]
+        out = filter_rider_focus(actors, max_live=0, max_ghosts=2, min_ghost_conf=0.25)
+        self.assertEqual([a["track_id"] for a in out], [2, 3])
+
+    def test_empty_input_returns_empty_list(self):
+        self.assertEqual(filter_rider_focus([]), [])
 
 
 if __name__ == "__main__":

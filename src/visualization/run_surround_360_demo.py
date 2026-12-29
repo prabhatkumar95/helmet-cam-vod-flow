@@ -39,7 +39,7 @@ from src.features.fused_tracker import (
 )
 from src.features.mine_full_corpus import analyze_pyrlk_pair, resolve_raw_video_path
 from src.features.monocular_depth import DepthAnythingEstimator, sample_box_depth_m
-from src.features.surround_memory import SurroundMemory360, WarningEngine
+from src.features.surround_memory import SurroundMemory360, WarningEngine, filter_rider_focus
 from src.features.traffic_dynamics import (
     EMAAttentionSmoother,
     RollingEgoState,
@@ -80,6 +80,10 @@ def main() -> None:
     parser.add_argument("--world-stride", type=int, default=3)
     parser.add_argument("--depth-stride", type=int, default=2)
     parser.add_argument("--no-depth", action="store_true")
+    parser.add_argument("--compare-focus", action="store_true", help="3-pane view: RGB | Full 360 | Rider Focus Bubble (top-6 live, <=15m, <=5 ghosts).")
+    parser.add_argument("--max-fwd-m", type=float, default=15.0, help="Focus bubble forward range (m).")
+    parser.add_argument("--max-live", type=int, default=6, help="Focus bubble max live actors.")
+    parser.add_argument("--max-ghosts", type=int, default=5, help="Focus bubble max memory ghosts.")
     parser.add_argument("--ema-alpha", type=float, default=0.35)
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
     args = parser.parse_args()
@@ -98,9 +102,10 @@ def main() -> None:
     world_model.set_classes(INDIAN_WORLD_PROMPTS)
 
     pw, ph = 640, 360
-    hud_w = 540
+    hud_w = 460 if args.compare_focus else 540
     header_h = 36
-    out_w, out_h = pw + hud_w, ph + header_h
+    out_w = (pw + hud_w * 2) if args.compare_focus else (pw + hud_w)
+    out_h = ph + header_h
     video_path = out_dir / "surround_360_demo.mp4"
     writer = cv2.VideoWriter(str(video_path), cv2.VideoWriter_fourcc(*"mp4v"), args.fps, (out_w, out_h))
     if not writer.isOpened():
@@ -255,6 +260,12 @@ def main() -> None:
             all_actors = memory.update(t_s, live_actors, pan_px=pan_px, ego_regime=ego_reg)
             n_ghosts = sum(1 for a in all_actors if a.get("is_memory", False))
             ghost_counts.append(n_ghosts)
+            focus_actors = filter_rider_focus(
+                all_actors,
+                max_fwd_m=args.max_fwd_m,
+                max_live=args.max_live,
+                max_ghosts=args.max_ghosts,
+            )
             wstate = warner.update(t_s, live_actors, ego_regime=ego_reg, traffic_regime=t_reg)
             tier_counts[wstate.tier] += 1
             if wstate.tier > 0:
@@ -267,9 +278,6 @@ def main() -> None:
                 s_idx = {"LEFT": 0, "CENTER": 1, "RIGHT": 2}.get(wstate.sector, 1)
                 cv2.rectangle(rgb_overlay, (s_idx * seg_w, ph - 8), ((s_idx + 1) * seg_w, ph), bcol, -1)
 
-            hud_panel = render_surround_360_hud(
-                hud_w, ph, all_actors, ego_reg, t_reg, focus_com_x_norm=focus_x_norm, warning_state=wstate
-            )
             canvas = np.full((out_h, out_w, 3), (20, 16, 14), dtype=np.uint8)
             short_sl = clip["slice"].replace("_day_or_any", "").upper()
             cv2.putText(
@@ -277,13 +285,37 @@ def main() -> None:
                 f"HELMET-CAM  |  {short_sl}  |  t={t_s:4.1f}s  (merged units)",
                 (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (220, 224, 228), 1, cv2.LINE_AA,
             )
-            cv2.putText(
-                canvas,
-                "APPROX. 360 SURROUND + 3-TIER WARNINGS",
-                (pw + 12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (150, 225, 255), 1, cv2.LINE_AA,
-            )
             canvas[header_h:, :pw] = rgb_overlay
-            canvas[header_h:, pw:] = hud_panel
+            if args.compare_focus:
+                hud_full = render_surround_360_hud(
+                    hud_w, ph, all_actors, ego_reg, t_reg, focus_com_x_norm=focus_x_norm, warning_state=wstate
+                )
+                hud_focus = render_surround_360_hud(
+                    hud_w, ph, focus_actors, ego_reg, t_reg, focus_com_x_norm=focus_x_norm,
+                    warning_state=wstate, max_fwd_m=18.0, max_rear_m=7.0, max_lat_m=8.0,
+                )
+                cv2.putText(
+                    canvas,
+                    "FULL 360 (ALL ACTORS, 28m)",
+                    (pw + 12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (195, 200, 208), 1, cv2.LINE_AA,
+                )
+                cv2.putText(
+                    canvas,
+                    f"RIDER FOCUS BUBBLE (<= {int(args.max_fwd_m)}m, TOP-{args.max_live}+{args.max_ghosts}G)",
+                    (pw + hud_w + 12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (140, 235, 190), 1, cv2.LINE_AA,
+                )
+                canvas[header_h:, pw : pw + hud_w] = hud_full
+                canvas[header_h:, pw + hud_w :] = hud_focus
+            else:
+                hud_panel = render_surround_360_hud(
+                    hud_w, ph, all_actors, ego_reg, t_reg, focus_com_x_norm=focus_x_norm, warning_state=wstate
+                )
+                cv2.putText(
+                    canvas,
+                    "APPROX. 360 SURROUND + 3-TIER WARNINGS",
+                    (pw + 12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (150, 225, 255), 1, cv2.LINE_AA,
+                )
+                canvas[header_h:, pw:] = hud_panel
             writer.write(canvas)
 
             # Pick frame showing rich ghosts + active warning if present
