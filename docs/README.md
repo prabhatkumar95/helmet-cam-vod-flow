@@ -43,7 +43,7 @@ flowchart LR
 | **EMA Temporal Stability** | Adjacent-frame `CC` **`0.8523 → 0.9703`**, CoM jitter **`30.57 → 12.17 px` (`−60.2%`)** | [traffic_dynamics_prototype.md](experiments/traffic_dynamics_prototype.md) |
 | **Locked Baseline (`gazeahead_traj`)** | `540` held-out `test` frames: **`adj_CC = 0.9941`**, CoM jitter **`8.52 px`** (`6/6` steadier than `+RAFT`) | [focus_direction_fusion_ablation.md](experiments/focus_direction_fusion_ablation.md) |
 | **Real-Time Latency Profile** | `160×90` HM (`14.7×` faster): teacher **`53.9 FPS`**, lightweight **`88.9 FPS`** (`yolov8n`) | [realtime_latency_profile.md](experiments/realtime_latency_profile.md) |
-| **Tesla-Style BEV + Rider Merge** | `60 s` dual mode (`Flat-Ground` vs `Depth Anything V2`), duplicate `person` **`2,782 → 371` (`−86.7%`)** | [tesla_bev_surround_hud.md](experiments/tesla_bev_surround_hud.md) |
+| **Surround BEV + Rider Merge** | `60 s` dual mode (`Flat-Ground` vs `Depth Anything V2`), duplicate `person` **`2,782 → 371` (`−86.7%`)** | [tesla_bev_surround_hud.md](experiments/tesla_bev_surround_hud.md) |
 | **360° Memory, Focus Bubble & Warnings** | `900` frames: **Tier-2 red alerts `3.8%`**; Rider Focus Bubble cuts clutter **`−55.6%` to `−77.8%`** | [surround_360_warnings.md](experiments/surround_360_warnings.md) |
 | **Automated Test Suite** | **`178 / 178` unit tests passing** in `0.093s` | `tests/` |
 

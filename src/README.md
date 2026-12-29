@@ -17,7 +17,7 @@ Modular Python package powering ego-motion compensation, Indian-road detection/t
 | | `compare_focus_direction_variants.py` | 4-way comparison (`center`, `gazeahead`, `gazeahead_traj`, `gazeahead_traj_raft`) |
 | | `build_blind_focus_review.py` | Leak-free randomized A/B blind review reel generator |
 | | `profile_pipeline_latency.py` | Per-stage RTX 3090 latency profiler (`31.2 → 53.9 → 88.9 FPS` modes) |
-| **`visualization/`** | `bev_renderer.py` | Pure NumPy/OpenCV Tesla-style BEV HUD + approximate 360° HUD (`render_surround_360_hud`) |
+| **`visualization/`** | `bev_renderer.py` | Pure NumPy/OpenCV dark-mode BEV HUD + approximate 360° HUD (`render_surround_360_hud`) |
 | | `run_traffic_tracker_demo.py` | Ego-compensated Indian-class tracker + heatmap demo |
 | | `run_tesla_bev_demo.py` | Dual-mode BEV comparison (`Flat-Ground` vs `Depth Anything V2`) |
 | | `run_surround_360_demo.py` | 360° memory + 3-tier warnings + Rider Focus Bubble comparison |

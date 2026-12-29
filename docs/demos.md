@@ -20,8 +20,8 @@ Details: [surround_360_warnings.md](experiments/surround_360_warnings.md).
 
 ---
 
-## 2. Tesla-Style BEV Surround HUD: Fast Flat-Ground vs. Depth Anything V2
-![Tesla-style BEV Rider Surround HUD comparison](assets/tesla_bev_compare.gif)
+## 2. Rider Surround BEV HUD: Fast Flat-Ground vs. Depth Anything V2
+![Rider Surround BEV HUD comparison](assets/tesla_bev_compare.gif)
 
 - Compares **zero-overhead flat-ground BEV** (`53.9 FPS` teacher mode) against **`Depth Anything V2 Small` BEV** (pseudo-metric depth) with yellow-striped **`auto_rickshaw`** icons and merged rider/pillion units (**`−86.7%`** duplicate `person` tracks).
 

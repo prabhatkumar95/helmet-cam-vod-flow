@@ -49,3 +49,11 @@ venv/
 *.swo
 .DS_Store
 Thumbs.db
+
+# Local Agent Instructions
+GEMINI.md
+CODEX.md
+AGENTS.md
+CLAUDE.md
+.gemini/
+.codex/

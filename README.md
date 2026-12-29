@@ -20,7 +20,7 @@
 
 ## Explore
 - **[docs/README.md](docs/README.md)** — Architecture diagram, full benchmark table, honest negative results & experiment index
-- **[docs/demos.md](docs/demos.md)** — Gallery of all 3 demos (360° HUD, Tesla-style BEV, Focus-Direction Heatmap) + commands
+- **[docs/demos.md](docs/demos.md)** — Gallery of all 3 demos (360° HUD, Surround BEV, Focus-Direction Heatmap) + commands
 - **[src/README.md](src/README.md)** — Codebase module map (`features/`, `evaluation/`, `visualization/`, etc.)
 - **[data/README.md](data/README.md)** — Dataset stats, leak-free grouped splits & privacy rules
 
@@ -30,4 +30,3 @@ conda activate helmet_cam_data
 python -m unittest discover -s tests
 python src/visualization/run_surround_360_demo.py --compare-focus --n-clips 4 --clip-seconds 15
 ```
-See [GEMINI.md](GEMINI.md) for engineering and privacy conventions.
