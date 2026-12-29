@@ -2,11 +2,11 @@
 
 All demos below are rendered strictly on **held-out `test` clips** (zero ride-date overlap with `train`/`val`). Full privacy-blurred H.264 showcase videos are hosted on the **[`v1.0-demos` GitHub Release](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/tag/v1.0-demos)** (faces & number plates blurred, zero repo bloat):
 
-- **[Full 2-min 2×2 Showcase Reel (`67 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/full_showcase_2x2_blurred.mp4)**
-- [Clip 1: `steady_day` (`30 s`, `19 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_01_steady_day_blurred.mp4)
-- [Clip 2: `head_turn` (`30 s`, `20 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_02_head_turn_blurred.mp4)
-- [Clip 3: `night_glare_traffic` (`30 s`, `8.1 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_03_night_glare_traffic_blurred.mp4)
-- [Clip 4: `dense_mixed_traffic` (`30 s`, `21 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_04_dense_mixed_traffic_blurred.mp4)
+- **[Full 2-min 2×2 Showcase Reel (`5.5 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/full_showcase_2x2_blurred.mp4)**
+- [Clip 1: `steady_day` (`30 s`, `2.6 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_01_steady_day_blurred.mp4)
+- [Clip 2: `head_turn` (`30 s`, `3.0 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_02_head_turn_blurred.mp4)
+- [Clip 3: `night_glare_traffic` (`30 s`, `1.9 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_03_night_glare_traffic_blurred.mp4)
+- [Clip 4: `dense_mixed_traffic` (`30 s`, `2.8 MB`)](https://github.com/prabhatkumar95/helmet-cam-vod-flow/releases/download/v1.0-demos/showcase_04_dense_mixed_traffic_blurred.mp4)
 
 ---
 
