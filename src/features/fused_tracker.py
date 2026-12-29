@@ -106,6 +106,61 @@ def fused_dets_to_tracker_boxes(
     )
 
 
+def merge_rider_with_twowheeler(
+    dets: List[Dict],
+    min_x_overlap: float = 0.40,
+) -> List[Dict]:
+    """
+    Merge `person` detections that are riding a `motorcycle` or `bicycle`
+    (driver or pillion passenger) into a single combined two-wheeler union box.
+
+    Pedestrians clearly beside or well above/below the two-wheeler are kept separate.
+    """
+    twowheelers: List[Dict] = []
+    persons: List[Dict] = []
+    others: List[Dict] = []
+    for d in dets:
+        c = d["class"]
+        if c in ("motorcycle", "bicycle"):
+            twowheelers.append({**d, "xyxy": list(d["xyxy"]), "occupants": int(d.get("occupants", 0))})
+        elif c == "person":
+            persons.append(d)
+        else:
+            others.append(d)
+
+    if not twowheelers or not persons:
+        return dets
+
+    used_person = [False] * len(persons)
+    for tw in twowheelers:
+        bx1, by1, bx2, by2 = [float(v) for v in tw["xyxy"]]
+        bw = max(bx2 - bx1, 1.0)
+        bh = max(by2 - by1, 1.0)
+        ux1, uy1, ux2, uy2 = bx1, by1, bx2, by2
+        for i, p in enumerate(persons):
+            if used_person[i]:
+                continue
+            px1, py1, px2, py2 = [float(v) for v in p["xyxy"]]
+            pw = max(px2 - px1, 1.0)
+            pcx = 0.5 * (px1 + px2)
+            # Horizontal alignment: strong overlap or rider center inside slightly padded bike width
+            ix = max(0.0, min(bx2, px2) - max(bx1, px1))
+            horiz_ok = (ix / min(bw, pw) >= min_x_overlap) or (bx1 - 0.15 * bw <= pcx <= bx2 + 0.15 * bw)
+            # Vertical riding check: rider top above/near bike top, rider bottom seated on/inside bike
+            vert_ok = (py1 <= by1 + 0.35 * bh) and (by1 - 0.15 * bh <= py2 <= by2 + 0.18 * bh)
+            if horiz_ok and vert_ok:
+                used_person[i] = True
+                tw["occupants"] += 1
+                ux1 = min(ux1, px1)
+                uy1 = min(uy1, py1)
+                ux2 = max(ux2, px2)
+                uy2 = max(uy2, py2)
+        tw["xyxy"] = [round(ux1, 1), round(uy1, 1), round(ux2, 1), round(uy2, 1)]
+
+    kept_persons = [p for i, p in enumerate(persons) if not used_person[i]]
+    return twowheelers + kept_persons + others
+
+
 def fuse_and_pack_detections(
     yolo11x_dets: List[Dict],
     world_dets: List[Dict],
@@ -113,6 +168,7 @@ def fuse_and_pack_detections(
     override_iou: float = 0.50,
     dedup_iou: float = 0.55,
     min_non_coco_conf: float = 0.25,
+    merge_riders: bool = False,
 ) -> Tuple[List[Dict], TrackerBoxesAdapter]:
     """Fuse `yolo11x` + `yolov8x-worldv2` detections and pack them for `BYTETracker`."""
     fused = fuse_frame_detections(
@@ -122,6 +178,8 @@ def fuse_and_pack_detections(
         dedup_iou=dedup_iou,
         min_non_coco_conf=min_non_coco_conf,
     )
+    if merge_riders:
+        fused = merge_rider_with_twowheeler(fused)
     return fused, fused_dets_to_tracker_boxes(fused, bottom_mask_y=bottom_mask_y)
 
 

@@ -44,9 +44,26 @@ python src/visualization/run_tesla_bev_demo.py \
 
 ---
 
+## Processing-Level Rider + Two-Wheeler Merging (`--merge-riders`)
+Added **`merge_rider_with_twowheeler()`** in `src/features/fused_tracker.py` (invoked inside `fuse_and_pack_detections(..., merge_riders=True)` **before** `BYTETracker.update`, `TrackBuffer`, trend classification, heatmap weighting, and traffic-regime counting). Merges seated drivers and pillion passengers into a single `motorcycle`/`bicycle` union box while keeping horizontally separated pedestrians intact.
+
+| Slice (`15 s` / `225` steps each) | `person` obs (unmerged) | `person` obs (merged) | Reduction | `motorcycle` obs |
+|---|---:|---:|---:|---:|
+| `steady_day` | `454` | **`37`** | **`−91.9%`** | `756 → 764` |
+| `head_turn_day_or_any` *(pedestrians crossing kept)* | `380` | **`253`** | **`−33.4%`** | `229 → 237` |
+| `night_glare_traffic` | `636` | **`36`** | **`−94.3%`** | `602 → 610` |
+| `dense_mixed_traffic` | `1,312` | **`45`** | **`−96.6%`** | `1,238 → 1,257` |
+| **Total (`60 s` / `900` steps)** | **`2,782`** | **`371`** | **`−86.7%`** | **`2,825 → 2,868`** |
+
+- Wall time also dropped **`51.72s → 45.59s`** (`−11.9%`), and `auto_rickshaw` obs held/rose (`660 → 665`).
+- Verified **`6` new tests** in `TestMergeRiderWithTwoWheeler` (`tests/test_fused_tracker.py`, `19` total in `0.002s`).
+
+---
+
 ## Committed Asset & Tests
-- Portfolio GIF: [`docs/assets/tesla_bev_compare.gif`](../assets/tesla_bev_compare.gif) (3-pane comparison across all 4 held-out `test` clips).
+- Portfolio GIF: [`docs/assets/tesla_bev_compare.gif`](../assets/tesla_bev_compare.gif) (refreshed with `--merge-riders`, 3-pane comparison across all 4 held-out `test` clips).
 - Unit tests (generated via local `strata/qwen4-35b-a3b-balanced`, verified independently):
   - `tests/test_bev_renderer.py`: `14` tests (`0.012s`)
   - `tests/test_monocular_depth.py`: `7` tests (`0.010s`)
-  - Full suite: **`154 / 154` passing in `0.121s`**.
+  - `tests/test_fused_tracker.py`: `19` tests (`0.002s`)
+  - Full suite: **`160 / 160` passing in `0.113s`**.

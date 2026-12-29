@@ -19,6 +19,7 @@ from features.fused_tracker import (
     TrackerBoxesAdapter,
     fused_dets_to_tracker_boxes,
     fuse_and_pack_detections,
+    merge_rider_with_twowheeler,
 )
 
 
@@ -265,6 +266,92 @@ class TestFuseAndPackDetections(unittest.TestCase):
         self.assertEqual(packed_ids.count(FUSED_NAME_TO_ID["dog"]), 1)
         self.assertIn(FUSED_NAME_TO_ID["person"], packed_ids)
         self.assertEqual(len(adapter), len(fused))
+
+
+class TestMergeRiderWithTwoWheeler(unittest.TestCase):
+    """Tests for merging rider/pillion person boxes into their two-wheeler union box."""
+
+    def test_single_rider_merges_into_motorcycle(self):
+        """A person seated on a motorcycle collapses into one motorcycle with the union box."""
+        moto = {"class": "motorcycle", "conf": 0.90, "xyxy": [100, 100, 160, 140]}
+        rider = {"class": "person", "conf": 0.85, "xyxy": [110, 60, 150, 135]}
+        merged = merge_rider_with_twowheeler([moto, rider])
+
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["class"], "motorcycle")
+        self.assertEqual(merged[0]["occupants"], 1)
+        # Union box spans bike [100,100,160,140] and rider [110,60,150,135]
+        self.assertTrue(np.allclose(merged[0]["xyxy"], [100, 60, 160, 140]))
+
+    def test_driver_and_pillion_merge_with_occupant_count(self):
+        """Two person boxes (driver + pillion) on one motorcycle merge into one box, occupants == 2."""
+        moto = {"class": "motorcycle", "conf": 0.92, "xyxy": [200, 100, 260, 140]}
+        driver = {"class": "person", "conf": 0.88, "xyxy": [205, 55, 230, 135]}
+        pillion = {"class": "person", "conf": 0.80, "xyxy": [235, 55, 255, 135]}
+        # Deliberately shuffled input order: merge must be class-driven, not order-driven
+        merged = merge_rider_with_twowheeler([driver, moto, pillion])
+
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["class"], "motorcycle")
+        self.assertEqual(merged[0]["occupants"], 2)
+        # Union box spans bike [200,100,260,140] and both riders' top edge y=55
+        self.assertTrue(np.allclose(merged[0]["xyxy"], [200, 55, 260, 140]))
+
+    def test_separated_pedestrian_not_merged(self):
+        """A pedestrian vertically aligned but clearly beside the motorcycle stays a separate person."""
+        moto = {"class": "motorcycle", "conf": 0.90, "xyxy": [100, 100, 160, 140]}
+        # Vertically plausible (y1 above bike top, y2 within bike band) but far right -> horizontal fail
+        pedestrian = {"class": "person", "conf": 0.75, "xyxy": [400, 95, 430, 145]}
+        merged = merge_rider_with_twowheeler([moto, pedestrian])
+
+        self.assertEqual(len(merged), 2)
+        classes = sorted(d["class"] for d in merged)
+        self.assertEqual(classes, ["motorcycle", "person"])
+        kept_moto = next(d for d in merged if d["class"] == "motorcycle")
+        self.assertEqual(kept_moto["occupants"], 0)
+        kept_person = next(d for d in merged if d["class"] == "person")
+        self.assertTrue(np.allclose(kept_person["xyxy"], [400, 95, 430, 145]))
+
+    def test_no_twowheeler_returns_input_untouched(self):
+        """With no motorcycle/bicycle present, the detection list is returned unchanged."""
+        dets = [
+            {"class": "person", "conf": 0.9, "xyxy": [10, 50, 40, 120]},
+            {"class": "car", "conf": 0.8, "xyxy": [200, 100, 300, 180]},
+        ]
+        result = merge_rider_with_twowheeler(dets)
+        self.assertEqual(result, dets)
+
+    def test_no_person_returns_input_untouched(self):
+        """With no person present, the detection list is returned unchanged."""
+        dets = [
+            {"class": "motorcycle", "conf": 0.9, "xyxy": [100, 100, 160, 140]},
+            {"class": "dog", "conf": 0.6, "xyxy": [300, 300, 340, 350]},
+        ]
+        result = merge_rider_with_twowheeler(dets)
+        self.assertEqual(result, dets)
+
+    def test_fuse_and_pack_merge_riders_flag(self):
+        """merge_riders=True emits only the merged motorcycle id (no duplicate person id)."""
+        y11x = [
+            {"class": "motorcycle", "conf": 0.90, "xyxy": [300, 200, 360, 240]},
+            {"class": "person", "conf": 0.85, "xyxy": [310, 160, 350, 235]},
+        ]
+        world = []
+
+        fused, adapter = fuse_and_pack_detections(y11x, world, merge_riders=True)
+        self.assertEqual(len(fused), 1)
+        self.assertEqual(fused[0]["class"], "motorcycle")
+        self.assertEqual(fused[0]["occupants"], 1)
+        self.assertNotIn("person", [d["class"] for d in fused])
+
+        packed_ids = [int(c) for c in adapter.cls]
+        self.assertEqual(packed_ids, [FUSED_NAME_TO_ID["motorcycle"]])
+        self.assertNotIn(FUSED_NAME_TO_ID["person"], packed_ids)
+        self.assertEqual(len(adapter), len(fused))
+
+        # Control: default merge_riders=False keeps the rider as a separate detection
+        fused_off, _ = fuse_and_pack_detections(y11x, world)
+        self.assertEqual(sorted(d["class"] for d in fused_off), ["motorcycle", "person"])
 
 
 class TestFusedClassMaps(unittest.TestCase):

@@ -82,6 +82,7 @@ def main() -> None:
     parser.add_argument("--depth-stride", type=int, default=2, help="Run Depth Anything V2 every N frames when depth enabled.")
     parser.add_argument("--use-depth", action="store_true", help="Single BEV mode using Depth Anything V2 Small.")
     parser.add_argument("--compare-depth", action="store_true", help="3-pane view: RGB | Flat-Ground BEV | Depth-Enhanced BEV.")
+    parser.add_argument("--merge-riders", action="store_true", help="Merge rider/pillion person boxes into their motorcycle/bicycle unit.")
     parser.add_argument("--ema-alpha", type=float, default=0.35)
     parser.add_argument("--trail-seconds", type=float, default=1.5)
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
@@ -201,7 +202,9 @@ def main() -> None:
                 ):
                     dets11.append({"class": str(model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
 
-            _, packed = fuse_and_pack_detections(dets11, cached_detsw, bottom_mask_y=mask_y)
+            _, packed = fuse_and_pack_detections(
+                dets11, cached_detsw, bottom_mask_y=mask_y, merge_riders=args.merge_riders
+            )
             tracked = tracker.update(packed, img=bgr)
 
             if depth_model is not None and k % max(1, args.depth_stride) == 0:

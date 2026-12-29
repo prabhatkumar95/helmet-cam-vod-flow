@@ -85,6 +85,7 @@ def main():
     parser.add_argument("--max-labels", type=int, default=6, help="Draw text labels only for top-K salient actors.")
     parser.add_argument("--world-stride", type=int, default=1, help="Run YOLOWorld-X every N frames (reuse cached boxes between).")
     parser.add_argument("--heatmap-size", type=str, default="640x360", help="Trajectory heatmap grid size WxH (e.g. 160x90 for 14.7x speedup).")
+    parser.add_argument("--merge-riders", action="store_true", help="Merge rider/pillion person boxes into their motorcycle/bicycle unit before tracking.")
     parser.add_argument(
         "--ego-comp-tracks",
         action="store_true",
@@ -236,7 +237,9 @@ def main():
                         res11.boxes.cls.int().cpu().numpy(),
                     ):
                         dets11.append({"class": str(model.names[int(cid)]), "conf": float(c), "xyxy": [float(v) for v in b]})
-                _, packed_boxes = fuse_and_pack_detections(dets11, detsw, bottom_mask_y=mask_y)
+                _, packed_boxes = fuse_and_pack_detections(
+                    dets11, detsw, bottom_mask_y=mask_y, merge_riders=args.merge_riders
+                )
                 tracked = fused_tracker.update(packed_boxes, img=bgr)
                 # tracked rows: [x1, y1, x2, y2, track_id, score, cls_id, idx]
                 for row in tracked:
@@ -416,6 +419,7 @@ def main():
         "detector": f"{weights_p.name}+{world_weights_p.name}" if use_fused else weights_p.name,
         "fuse_indian_classes": use_fused,
         "ego_comp_tracks": bool(args.ego_comp_tracks),
+        "merge_riders": bool(args.merge_riders),
         "world_stride": int(args.world_stride),
         "heatmap_size": f"{hm_w}x{hm_h}",
         "trail_seconds": args.trail_seconds,
