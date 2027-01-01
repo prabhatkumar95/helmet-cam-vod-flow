@@ -1,4 +1,4 @@
-name: video_analysis
+name: helmet_cam_data
 channels:
   - conda-forge
   - defaults
@@ -10,5 +10,11 @@ dependencies:
   - scikit-learn
   - tqdm
   - opencv
+  - pillow
+  - pyyaml
   - pip:
       - ultralytics  # This will also install PyTorch
+      - transformers>=4.40
+      - lap>=0.5.12
+      - pytest>=8.0
+      - ruff>=0.6
