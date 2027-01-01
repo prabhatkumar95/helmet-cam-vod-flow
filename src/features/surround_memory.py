@@ -50,18 +50,22 @@ class WarningEngine:
         headsup_dist_m: float = 14.0,
         alert_dist_m: float = 9.0,
         alert_corridor_m: float = 2.2,
+        sector_cooldown_s: float = 1.5,
     ):
         self.persist_frames = max(1, int(persist_frames))
         self.cooldown_s = float(cooldown_s)
         self.headsup_dist_m = float(headsup_dist_m)
         self.alert_dist_m = float(alert_dist_m)
         self.alert_corridor_m = float(alert_corridor_m)
+        self.sector_cooldown_s = float(sector_cooldown_s)
         self._streak: Dict[int, int] = {}
         self._last_alert_t: Dict[int, float] = {}
+        self._last_sector_alert_t: Dict[str, float] = {}
 
     def reset(self) -> None:
         self._streak.clear()
         self._last_alert_t.clear()
+        self._last_sector_alert_t.clear()
 
     def update(
         self,
@@ -112,10 +116,12 @@ class WarningEngine:
             # Escalate to Tier 2 only for fast-closing / converging actors inside corridor
             closing_fast = (tag == "approaching" and growth >= 0.45) or tag == "crossing_in"
             in_corridor = abs(lat_m) <= self.alert_corridor_m and 0.0 <= fwd_m <= self.alert_dist_m
-            on_cooldown = (t_s - self._last_alert_t.get(tid, -1e9)) < self.cooldown_s
-            if closing_fast and in_corridor and ego_regime != "bump_or_shock" and not on_cooldown:
+            on_track_cd = (t_s - self._last_alert_t.get(tid, -1e9)) < self.cooldown_s
+            on_sector_cd = (t_s - self._last_sector_alert_t.get(sec, -1e9)) < self.sector_cooldown_s
+            if closing_fast and in_corridor and ego_regime != "bump_or_shock" and not (on_track_cd or on_sector_cd):
                 tier = 2
                 self._last_alert_t[tid] = float(t_s)
+                self._last_sector_alert_t[sec] = float(t_s)
 
             if tier > sectors[sec]:
                 sectors[sec] = tier
@@ -175,10 +181,12 @@ class SurroundMemory360:
         self.max_fwd_m = float(max_fwd_m)
         self._items: Dict[int, Dict] = {}
         self._last_t_s: Optional[float] = None
+        self._head_yaw_rad: float = 0.0
 
     def reset(self) -> None:
         self._items.clear()
         self._last_t_s = None
+        self._head_yaw_rad = 0.0
 
     def update(
         self,
@@ -186,14 +194,23 @@ class SurroundMemory360:
         live_actors: Sequence[Dict],
         pan_px: float = 0.0,
         ego_regime: str = "steady_cruise",
+        img_w: int = 640,
     ) -> List[Dict]:
         dt = 0.0 if self._last_t_s is None else max(0.0, float(t_s) - self._last_t_s)
         self._last_t_s = float(t_s)
 
-        # Rotate existing memory by head-pan delta so shoulder-checked actors persist off-axis
-        yaw_deg = float(np.clip(-pan_px * self.deg_per_pan_px, -self.max_yaw_step_deg, self.max_yaw_step_deg))
-        rad = np.radians(yaw_deg)
+        # Rotate existing memory by head-pan delta so shoulder-checked actors persist off-axis.
+        # Pan pixels are normalized against a 640 px reference frame so the effective
+        # head-yaw per pixel is resolution-independent.
+        eff_deg_per_px = self.deg_per_pan_px * (640.0 / max(float(img_w), 1.0))
+        yaw_deg = float(np.clip(-pan_px * eff_deg_per_px, -self.max_yaw_step_deg, self.max_yaw_step_deg))
+        rad = float(np.radians(yaw_deg))
         ca, sa = float(np.cos(rad)), float(np.sin(rad))
+
+        # Cumulative head yaw (bounded to +/-65 deg); gently decays when cruising head-on.
+        self._head_yaw_rad = float(np.clip(self._head_yaw_rad + rad, -np.radians(65.0), np.radians(65.0)))
+        if ego_regime == "steady_cruise" and abs(pan_px) < 2.0:
+            self._head_yaw_rad *= 0.85
 
         ego_speed = 0.0 if ego_regime == "stopped" else (self.cruise_speed_mps * 0.55 if ego_regime == "turning_or_weaving" else self.cruise_speed_mps)
 
@@ -216,8 +233,11 @@ class SurroundMemory360:
             if age > self.max_age_s:
                 expired.append(tid)
                 continue
-            lat = float(item["lat_m"])
-            fwd = float(item["fwd_m"]) - ego_speed * dt
+            # Project ego travel along the motorcycle heading in the camera-aligned frame:
+            # subtract the bike travel vector (-ds*sin(yaw), ds*cos(yaw)) from (lat, fwd).
+            ds = ego_speed * dt
+            lat = float(item["lat_m"]) + ds * float(np.sin(self._head_yaw_rad))
+            fwd = float(item["fwd_m"]) - ds * float(np.cos(self._head_yaw_rad))
             # Rotate (lat, fwd) in ego horizontal plane
             r_lat = ca * lat - sa * fwd
             r_fwd = sa * lat + ca * fwd
