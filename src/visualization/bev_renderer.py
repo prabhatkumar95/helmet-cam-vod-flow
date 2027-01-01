@@ -1,5 +1,5 @@
 """
-Tesla-inspired dark-mode Bird's-Eye View (BEV) Rider Surround HUD renderer.
+Dark-mode Rider Surround Bird's-Eye View (BEV) HUD renderer.
 
 Uses an HONEST approximate monocular flat-ground projection from each tracked
 actor's bounding-box bottom-center `(cx, y2)` into forward coordinates
@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-# Dark-mode Tesla-inspired palette (BGR for OpenCV)
+# Dark-mode Rider Surround palette (BGR for OpenCV)
 BG_COLOR = (22, 17, 14)          # #0E1116 deep slate
 FRUSTUM_COLOR = (34, 27, 22)     # subtle forward cone fill
 GRID_COLOR = (60, 50, 44)        # muted distance arcs
@@ -220,7 +220,7 @@ def _draw_ego_motorcycle(
     cv2.circle(canvas, (ego_px, ego_py - 14), 3, (180, 245, 255), -1, cv2.LINE_AA)
 
 
-def render_tesla_bev_panel(
+def render_bev_panel(
     canvas_w: int,
     canvas_h: int,
     actors: Sequence[Dict],
@@ -233,7 +233,7 @@ def render_tesla_bev_panel(
     badge_text: str = "APPROX. MONOCULAR BEV  |  RED: closing  AMBER: crossing  BLUE: receding",
 ) -> np.ndarray:
     """
-    Render a single Tesla-style dark-mode BEV surround HUD frame.
+    Render a single Dark-mode Rider Surround BEV HUD frame.
 
     Each item in `actors` is a dict:
       `{"cls_name": str, "motion_tag": str, "lat_m": float, "fwd_m": float,
@@ -324,6 +324,10 @@ def render_tesla_bev_panel(
             cv2.LINE_AA,
         )
     return canvas
+
+
+# Backwards-compatible alias: keep the pre-rename name working for existing callers.
+render_tesla_bev_panel = render_bev_panel
 
 
 def _draw_ghost_icon(

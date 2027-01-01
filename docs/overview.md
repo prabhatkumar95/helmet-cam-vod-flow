@@ -1,18 +1,18 @@
-# Project Overview: Vulnerable Object Detection (VOD)
+# Project Overview: Ego-Compensated VOD for Indian Mixed Traffic
 
 ## Goal
-The primary objective of this project is to detect vulnerable objects (like pedestrians, cyclists, etc.) from helmet cam videos. We leverage a combination of vision models (YOLO) and motion analysis (Optical Flow) to identify and track objects of interest in dynamic environments.
+Estimate **dynamic hazard for vulnerable road users** (pedestrians, cyclists, two-wheelers, animals, handcarts) from a single multi-axis helmet camera under real Indian mixed-traffic conditions — where camera shake, head turns, and bumps dominate naive motion signals. The system fuses **ego-motion compensation**, **Indian-road object detection/tracking**, and an **approximate 360° Rider Surround HUD** with directional warnings.
 
 ## Architecture
-The project is structured in a flat, self-contained repository (`helmet-cam-vod-flow/`):
-- **Data Analysis**: Scripts in `data/` handle large-scale video processing, stats extraction, and dataset splitting.
+The project is a flat, self-contained repository (`helmet-cam-vod-flow/`):
+- **Data Analysis**: Scripts in `data/` handle large-scale video processing, stats extraction, and leak-free ride-date-grouped splits.
 - **Core Codebase**: `src/` contains modular components for:
   - `data_utils/`: Cached PyTorch datasets.
-  - `features/`: Optical flow caching and pseudo-labeling.
+  - `features/`: Ego-motion compensation (PyrLK homography + temporal jerk), fused `YOLO11x + YOLOWorld-X → ByteTrack` with rider+bike merging, traffic dynamics (rolling ego state, `TrackBuffer` trails, EMA focus), monocular depth, and 360° surround memory + warnings.
   - `models/`: Architectural definitions.
-  - `training/`: YAML-driven training loops.
-  - `evaluation/`: Metrics and condition-breakdown evaluation.
-  - `visualization/`: Tools for overlaying results on video.
+  - `training/`: YAML-driven training loops (knowledge distillation).
+  - `evaluation/`: Direction/focus metrics and condition-breakdown evaluation.
+  - `visualization/`: Dark-mode BEV / Rider Surround HUD renderers and demo pipelines.
 
 ## Current Status (2026-12-28)
 - **Repository**: Consolidated into standalone `helmet-cam-vod-flow/` and synced with `origin/main`.
@@ -53,4 +53,4 @@ The project is structured in a flat, self-contained repository (`helmet-cam-vod-
 - [Rider Surround BEV HUD](experiments/tesla_bev_surround_hud.md): Dual-mode dark-mode BEV (`Flat-Ground` vs `Depth Anything V2 Small`) + `3.45 MB` portfolio GIF.
 - [360° Memory & 3-Tier Warnings](experiments/surround_360_warnings.md): Decaying ghost memory ring + calm 3-tier directional warning engine.
 - [Base Configurations](../config/base/default.yaml): Default hyperparameters and paths.
-- [Project Rules](../GEMINI.md): Core mandates for the workspace.
+- [Documentation Index](README.md): Full documentation hub (architecture, experiments, demos, setup).

@@ -14,6 +14,7 @@ import numpy as np
 from src.visualization.bev_renderer import (
     project_ground_point,
     bev_to_canvas,
+    render_bev_panel,
     render_tesla_bev_panel,
 )
 
@@ -101,16 +102,20 @@ class TestBevToCanvas(unittest.TestCase):
         self.assertGreater(px, self.CANVAS_W // 2)
 
 
-class TestRenderTeslaBevPanel(unittest.TestCase):
-    """Tests for render_tesla_bev_panel dark-mode BEV HUD rendering."""
+class TestRenderBevPanel(unittest.TestCase):
+    """Tests for render_bev_panel dark-mode BEV HUD rendering."""
 
     CANVAS_W, CANVAS_H = 400, 600
     CLASSES = ["auto_rickshaw", "car", "truck", "bus", "motorcycle", "handcart", "person", "dog"]
     TAGS = ["approaching", "crossing_in", "receding", "parallel", "stationary"]
 
+    def test_tesla_alias_is_bev_panel(self):
+        """The legacy render_tesla_bev_panel name is a direct alias of render_bev_panel."""
+        self.assertIs(render_tesla_bev_panel, render_bev_panel)
+
     def test_empty_actors_returns_uint8_rgb_panel(self):
         """An empty actor list still returns a (canvas_h, canvas_w, 3) uint8 panel."""
-        panel = render_tesla_bev_panel(self.CANVAS_W, self.CANVAS_H, [], "steady_cruise", "light_flowing")
+        panel = render_bev_panel(self.CANVAS_W, self.CANVAS_H, [], "steady_cruise", "light_flowing")
         self.assertIsInstance(panel, np.ndarray)
         self.assertEqual(panel.shape, (self.CANVAS_H, self.CANVAS_W, 3))
         self.assertEqual(panel.dtype, np.uint8)
@@ -130,7 +135,7 @@ class TestRenderTeslaBevPanel(unittest.TestCase):
                 idx += 1
         self.assertEqual(len(actors), len(self.CLASSES) * len(self.TAGS))
 
-        panel = render_tesla_bev_panel(
+        panel = render_bev_panel(
             self.CANVAS_W, self.CANVAS_H, actors, "steady_cruise", "active_mixed_traffic",
             focus_com_x_norm=0.3,
         )
@@ -168,7 +173,7 @@ class TestRenderTeslaBevPanel(unittest.TestCase):
                 "proj_bev": (6.5, 5.0),   # proj ignored for non-approaching/crossing tags
             },
         ]
-        panel = render_tesla_bev_panel(self.CANVAS_W, self.CANVAS_H, actors, "stopped", "stopped_congestion")
+        panel = render_bev_panel(self.CANVAS_W, self.CANVAS_H, actors, "stopped", "stopped_congestion")
         self.assertIsInstance(panel, np.ndarray)
         self.assertEqual(panel.shape, (self.CANVAS_H, self.CANVAS_W, 3))
         self.assertEqual(panel.dtype, np.uint8)
