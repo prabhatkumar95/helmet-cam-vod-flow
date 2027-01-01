@@ -3,13 +3,15 @@
 import sys
 import os
 
-# Add src to path so we can import from visualization
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), 'src'))
+# Add repo root so `src.*` imports resolve (matches the module's own sys.path setup)
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 import unittest
 import numpy as np
 
-from visualization.bev_renderer import (
+from src.visualization.bev_renderer import (
     project_ground_point,
     bev_to_canvas,
     render_tesla_bev_panel,

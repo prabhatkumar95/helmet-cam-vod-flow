@@ -4,12 +4,14 @@ import sys
 import os
 import math
 
-# Add src to path so we can import from features
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), 'src'))
+# Add repo root so `src.*` imports resolve (matches the module's own sys.path setup)
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 import unittest
 
-from features.surround_memory import (
+from src.features.surround_memory import (
     SurroundMemory360,
     WarningEngine,
     actor_sector,

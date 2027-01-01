@@ -3,16 +3,15 @@
 import sys
 import os
 
-# Add repo root and src to path so we can import from features and src.features
-# (fused_tracker itself imports `src.features.fuse_silver_labels`)
-_REPO_ROOT = os.path.dirname(os.path.dirname(__file__))
-sys.path.insert(0, _REPO_ROOT)
-sys.path.insert(0, os.path.join(_REPO_ROOT, "src"))
+# Add repo root so `src.*` imports resolve (matches the module's own sys.path setup)
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 import unittest
 import numpy as np
 
-from features.fused_tracker import (
+from src.features.fused_tracker import (
     FUSED_CLASSES,
     FUSED_ID_TO_NAME,
     FUSED_NAME_TO_ID,

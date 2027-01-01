@@ -3,13 +3,15 @@
 import sys
 import os
 
-# Add src to path so we can import from features
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), 'src'))
+# Add repo root so `src.*` imports resolve (matches the module's own sys.path setup)
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 import unittest
 import numpy as np
 
-from features.traffic_dynamics import (
+from src.features.traffic_dynamics import (
     RollingEgoState,
     TrackBuffer,
     TrackState,
@@ -18,7 +20,7 @@ from features.traffic_dynamics import (
     EMAAttentionSmoother,
     classify_traffic_regime,
 )
-from evaluation.direction_metrics import normalize_distribution
+from src.evaluation.direction_metrics import normalize_distribution
 
 
 class TestRollingEgoState(unittest.TestCase):

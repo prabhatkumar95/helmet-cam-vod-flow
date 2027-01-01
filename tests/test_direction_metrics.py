@@ -3,13 +3,15 @@
 import sys
 import os
 
-# Add src to path so we can import from evaluation
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), 'src'))
+# Add repo root so `src.*` imports resolve (matches the module's own sys.path setup)
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 import unittest
 import numpy as np
 
-from evaluation.direction_metrics import (
+from src.evaluation.direction_metrics import (
     normalize_distribution,
     make_center_gaussian,
     center_of_mass,
