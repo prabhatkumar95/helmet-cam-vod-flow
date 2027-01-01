@@ -4,7 +4,12 @@ Detailed technical overview for **Helmet Cam VOD Flow**. For the short entry poi
 
 ---
 
-## 🏗️ Locked Architecture (`GazeAhead + Ego-Compensated Fused Tracks`)
+## 🏗️ Locked Architecture (Ego-Compensated Fused Tracks; `GazeAhead` = Optional Offline Research Branch)
+
+Two deployment paths share one perception backbone (measured latencies in [realtime_latency_profile.md](experiments/realtime_latency_profile.md)):
+
+- **Real-Time Production Path (`53.9 FPS` teacher / `88.9+ FPS` lightweight):** `PyrLK Homography + Fused/Distilled Detector + Rider Merge + ByteTrack + 160×90 Trajectory Focus Map + SurroundMemory360 + 3-Tier WarningEngine` (with optional `Depth Anything V2 Small` at stride 2–3).
+- **Offline Attention-Prior Research Branch (`~22 FPS` amortized):** adds `GazeAhead` (`0.5 s` BDD-A forecast keyframes) blended `50/50` with the trajectory map (`adj_CC = 0.9941` in the 6-clip blind ablation).
 
 ```mermaid
 flowchart LR
@@ -16,12 +21,13 @@ flowchart LR
     D2 --> FUSE
     FUSE --> BT["ByteTrack + TrackBuffer<br/>(warped by PyrLK H)"]
     LK -->|"prev → curr H"| BT
-    BT --> TRJ["Projected Trajectory Heatmap<br/>(160×90 EMA)"]
-    V --> GA["GazeAhead<br/>(0.5 s forecast prior)"]
-    TRJ --> BLEND["Focus-Direction Blend"]
-    GA --> BLEND
-    BLEND --> OUT["Focus Map + 360° Memory<br/>+ 3-Tier Calm Warnings"]
+    BT --> TRJ["Projected Trajectory Focus Map<br/>(160×90 EMA + upsample)"]
+    TRJ --> OUT["Real-Time Path (53.9–88.9 FPS):<br/>SurroundMemory360 + Focus Bubble<br/>+ 3-Tier Calm Warnings"]
     EGO --> OUT
+    V -.->|"optional / offline research branch only"| GA["GazeAhead<br/>(0.5 s BDD-A forecast keyframes)"]
+    TRJ -.-> BLEND["50/50 GazeAhead × Trajectory Blend<br/>(research branch, ~22 FPS amortized)"]
+    GA -.-> BLEND
+    BLEND -.-> ROUT["Research Focus Map<br/>(adj_CC = 0.9941, 6-clip blind ablation)"]
 ```
 
 > *Note:* Reliability-gated out-of-box `RAFT-Small` residual flow was tested as an optional 3rd branch and **intentionally dropped from the default path** after a 6-clip held-out `test` blind check showed `92.8%` identical top `3×3` bins, visually indistinguishable outputs, and `+13.6%` higher CoM jitter.

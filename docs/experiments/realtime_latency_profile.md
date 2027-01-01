@@ -29,11 +29,12 @@ Script: `src/evaluation/profile_pipeline_latency.py` (output gitignored: `runs/l
 | Mode | Mean Latency (ms) | Throughput (FPS) | Speedup vs. Full-Res |
 |---|---:|---:|---:|
 | Teacher full-res every frame (`yolo11x + yoloworld_x + PyrLK + 640×360 HM`) | `32.07` | `31.2 FPS` | `1.00×` |
-| **Teacher + `world` stride-3 + `160×90` HM** *(recommended)* | **`18.55`** | **`53.9 FPS`** | **`1.73×`** |
+| **Traj-Only Real-Time Mode** — Teacher + `world` stride-3 + `160×90` HM *(recommended, no `GazeAhead`)* | **`18.55`** | **`53.9 FPS`** | **`1.73×`** |
 | Teacher + `world` stride-5 + `160×90` HM | `17.52` | `57.1 FPS` | `1.83×` |
+| **Traj-Only Real-Time Mode + Amortized `GazeAhead` Keyframes** (research branch, stride 6, +`26.7 ms` est.) | **`~45.2`** | **`~22.1 FPS`** | `0.71×` |
 | **Lightweight `yolov8n` + `PyrLK` + `160×90` HM** | **`11.25`** | **`88.9 FPS`** | **`2.85×`** |
 
-> *Note:* These timings measure the **tracking + ego-compensation + trajectory heatmap** path. In the offline pilot, `GazeAhead` ran at ~`160 ms/keyframe` (`~2.5 s` for 16 keyframes per 4 s clip) — running `GazeAhead` every `6` frames (as already designed via keyframe interpolation) amortizes it to `~27 ms/frame` without changing visual smoothness.
+> *Note (two paths, honestly separated):* The **Traj-Only Real-Time Mode** (`18.55 ms` / `53.9 FPS`) is the production path — it does **not** run `GazeAhead`. The **research branch** row adds the documented amortized `GazeAhead` keyframe cost (`~160 ms`/keyframe run every `6` frames → `+26.7 ms/frame` est., `18.55 + 26.7 ≈ 45.2 ms` → `~22.1 FPS`), which keeps the offline 6-clip ablation's `adj_CC = 0.9941` attention prior but at roughly a quarter of the throughput. In the offline pilot, `GazeAhead` ran at ~`160 ms/keyframe` (`~2.5 s` for 16 keyframes per 4 s clip) — running it every `6` frames (as already designed via keyframe interpolation) amortizes it to `~27 ms/frame` without changing visual smoothness.
 
 ---
 
