@@ -37,21 +37,12 @@ from src.features.ego_motion_comp import (
     compute_hazard_sectors,
     make_ego_mask,
 )
-
-OLD_PREFIX = "/media/prabhat-kumar/Data/"
-NEW_PREFIX = "/mnt/Data/"
+from src.utils.io import resolve_video_path
 
 
 def resolve_raw_video_path(raw_path: str) -> Path:
-    """Remap stale /media mount prefix to current /mnt/Data mount when needed."""
-    p = Path(raw_path)
-    if p.exists():
-        return p
-    if raw_path.startswith(OLD_PREFIX):
-        remapped = Path(NEW_PREFIX + raw_path[len(OLD_PREFIX):])
-        if remapped.exists():
-            return remapped
-    return p
+    """Resolve a raw manifest video path (delegates to `src.utils.io.resolve_video_path`)."""
+    return resolve_video_path(raw_path)
 
 
 def load_grouped_manifest(grouped_dir: Path) -> pd.DataFrame:

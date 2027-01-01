@@ -2,10 +2,17 @@ import os
 import cv2
 import numpy as np
 import json
+import sys
 from pathlib import Path
 from tqdm import tqdm
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.utils.io import resolve_video_path
 
 def get_video_paths(split_root):
     """Collect deduplicated (resolved_video_path, video_name) pairs from split CSVs."""
@@ -28,11 +35,8 @@ def get_video_paths(split_root):
             local_path = split_root / split / f"{orig_path.parent.name}_{orig_path.name}"
             if local_path.exists():
                 resolved_path = str(local_path)
-            elif raw_path.startswith("/media/prabhat-kumar/Data/"):
-                remapped = "/mnt/Data/" + raw_path[len("/media/prabhat-kumar/Data/"):]
-                resolved_path = remapped if Path(remapped).exists() else raw_path
             else:
-                resolved_path = raw_path
+                resolved_path = str(resolve_video_path(raw_path))
 
             unique_entries.append((resolved_path, video_name))
 

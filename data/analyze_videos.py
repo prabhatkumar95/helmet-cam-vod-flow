@@ -1,8 +1,8 @@
+import argparse
 import os
 import cv2
 import numpy as np
 import pandas as pd
-from ultralytics import YOLO
 from tqdm import tqdm
 from pathlib import Path
 import warnings
@@ -11,17 +11,11 @@ warnings.filterwarnings("ignore")
 
 # Paths
 SCRIPT_DIR = Path(__file__).parent.absolute()
-DATASET_PATH = "/mnt/Data/wsl_home/Datasets/Helment_Cam_Dataset/Drive_Recordings/"
-OUTPUT_CSV = SCRIPT_DIR / "video_stats.csv"
-MODEL_PATH = SCRIPT_DIR / "yolov8n.pt"
-
-# Load YOLO model
-model = YOLO(str(MODEL_PATH))
 
 # COCO classes for vehicles
 VEHICLE_CLASSES = [2, 3, 5, 7]  # car, motorcycle, bus, truck
 
-def analyze_video(video_path):
+def analyze_video(video_path, model):
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         print(f"Failed to open {video_path}")
@@ -91,19 +85,49 @@ def analyze_video(video_path):
     }
 
 def main():
-    print(f"Scanning directory: {DATASET_PATH}")
-    video_files = list(Path(DATASET_PATH).rglob("*.mp4"))
+    parser = argparse.ArgumentParser(
+        description="Extract brightness, optical-flow movement, and YOLO traffic density stats for raw ride videos."
+    )
+    parser.add_argument(
+        "--dataset-dir",
+        type=str,
+        default=os.environ.get("VOD_RAW_RECORDINGS", "./data/raw_videos"),
+        help="Directory to scan recursively for .mp4 ride videos.",
+    )
+    parser.add_argument(
+        "--output-csv",
+        type=str,
+        default=str(SCRIPT_DIR / "video_stats.csv"),
+        help="CSV to write stats into (resumable if it already exists).",
+    )
+    parser.add_argument(
+        "--weights",
+        type=str,
+        default=str(SCRIPT_DIR / "yolov8n.pt"),
+        help="YOLO weights file used for traffic counting.",
+    )
+    args = parser.parse_args()
+
+    dataset_dir = Path(args.dataset_dir)
+    output_csv = Path(args.output_csv)
+
+    print(f"Scanning directory: {dataset_dir}")
+    video_files = list(dataset_dir.rglob("*.mp4"))
     print(f"Found {len(video_files)} video files.")
     
     if len(video_files) == 0:
         print("No videos found. Please check the dataset path.")
         return
 
+    # Lazy-import YOLO so `--help` (and empty-dataset runs) never load weights.
+    from ultralytics import YOLO
+    model = YOLO(args.weights)
+
     results = []
     # If resuming, load existing CSV
     processed_files = set()
-    if os.path.exists(OUTPUT_CSV):
-        existing_df = pd.read_csv(OUTPUT_CSV)
+    if os.path.exists(output_csv):
+        existing_df = pd.read_csv(output_csv)
         processed_files = set(existing_df['video_path'].tolist())
         video_files = [v for v in video_files if str(v) not in processed_files]
         print(f"Resuming... {len(video_files)} videos remaining to process.")
@@ -111,20 +135,20 @@ def main():
     
     new_results = []
     for i, v_path in enumerate(tqdm(video_files)):
-        stats = analyze_video(str(v_path))
+        stats = analyze_video(str(v_path), model)
         if stats:
             new_results.append(stats)
             
             # Save progressively every 5 videos completed
             if len(new_results) % 5 == 0:
                 all_results = results + new_results
-                pd.DataFrame(all_results).to_csv(OUTPUT_CSV, index=False)
+                pd.DataFrame(all_results).to_csv(output_csv, index=False)
                 
     # Final save
     if new_results:
         all_results = results + new_results
-        pd.DataFrame(all_results).to_csv(OUTPUT_CSV, index=False)
-    print(f"Analysis complete. Results saved to {OUTPUT_CSV}")
+        pd.DataFrame(all_results).to_csv(output_csv, index=False)
+    print(f"Analysis complete. Results saved to {output_csv}")
 
 if __name__ == "__main__":
     main()

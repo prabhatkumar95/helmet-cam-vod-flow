@@ -55,14 +55,14 @@ from src.visualization.bev_renderer import (
     render_surround_360_hud,
     render_tesla_bev_panel,
 )
+from src.utils.io import resolve_ffmpeg_bin
 
-FFMPEG_BIN = Path.home() / ".local/share/cvat-rider-review/local-tools/imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2"
 DEMO_SLICES = ("steady_day", "head_turn_day_or_any", "night_glare_traffic", "dense_mixed_traffic")
 
 
 def _open_h264_writer(out_path: Path, width: int, height: int, fps: int):
     cmd = [
-        str(FFMPEG_BIN),
+        resolve_ffmpeg_bin(),
         "-hide_banner",
         "-loglevel",
         "error",
@@ -124,8 +124,7 @@ def main() -> None:
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
     args = parser.parse_args()
 
-    if not FFMPEG_BIN.exists():
-        raise FileNotFoundError(f"ffmpeg binary not found: {FFMPEG_BIN}")
+    resolve_ffmpeg_bin()  # fail fast if no usable ffmpeg binary is available
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

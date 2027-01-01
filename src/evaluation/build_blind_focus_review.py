@@ -30,7 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-FFMPEG_BIN = Path.home() / ".local/share/cvat-rider-review/local-tools/imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2"
+from src.utils.io import resolve_ffmpeg_bin
+
 GAZE_CACHE = Path.home() / ".cache/rider-attention"
 ASSISTED_DIR = REPO_ROOT / "runs/cvat_attention_assisted"
 
@@ -56,7 +57,7 @@ def _encode_h264_bgr_frames(frames_bgr: List[np.ndarray], out_path: Path, fps: i
         raise ValueError(f"No frames to encode for {out_path}")
     h, w = frames_bgr[0].shape[:2]
     cmd = [
-        str(FFMPEG_BIN),
+        resolve_ffmpeg_bin(),
         "-hide_banner",
         "-loglevel",
         "error",
