@@ -89,19 +89,31 @@ def anchored_privacy_boxes(
 class FacePlateAnonymizer:
     """Haar face/plate detector + optional `YOLOWorld-X` plate/face detector."""
 
-    def __init__(self, use_world: bool = False, world_weights: Optional[str] = None, device: str = "cuda"):
+    def __init__(
+        self,
+        use_world: bool = False,
+        world_weights: Optional[str] = None,
+        device: str = "cuda",
+        world_model=None,
+    ):
         haar_dir = _resolve_haar_dir()
         self.face_frontal = cv2.CascadeClassifier(str(haar_dir / "haarcascade_frontalface_default.xml")) if haar_dir else cv2.CascadeClassifier()
         self.face_profile = cv2.CascadeClassifier(str(haar_dir / "haarcascade_profileface.xml")) if haar_dir else cv2.CascadeClassifier()
         self.plate_haar = cv2.CascadeClassifier(str(haar_dir / "haarcascade_russian_plate_number.xml")) if haar_dir else cv2.CascadeClassifier()
-        self.world_model = None
         self.device = 0 if (device == "cuda") else "cpu"
         self.use_half = device == "cuda"
-        if use_world and world_weights:
-            from ultralytics import YOLOWorld
+        if world_model is not None:
+            # Reuse an already-loaded YOLOWorld(-X) instance (zero extra VRAM/weights).
+            self.world_model = world_model
+        else:
+            # Haar-only path: `use_world=False` (default or explicit) loads NO neural
+            # network, so it costs zero extra VRAM alongside `anchored_privacy_boxes()`.
+            self.world_model = None
+            if use_world and world_weights:
+                from ultralytics import YOLOWorld
 
-            self.world_model = YOLOWorld(str(world_weights))
-            self.world_model.set_classes(PRIVACY_WORLD_PROMPTS)
+                self.world_model = YOLOWorld(str(world_weights))
+                self.world_model.set_classes(PRIVACY_WORLD_PROMPTS)
 
     def detect_privacy_boxes(
         self,

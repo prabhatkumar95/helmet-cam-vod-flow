@@ -101,6 +101,9 @@ def main() -> None:
     world_model = YOLOWorld(str(world_p))
     world_model.set_classes(INDIAN_WORLD_PROMPTS)
 
+    # Load YOLO once per process (dedupe: reused across every clip)
+    model = YOLO(str(yolo11x_p))
+
     pw, ph = 640, 360
     hud_w = 460 if args.compare_focus else 540
     header_h = 36
@@ -124,7 +127,6 @@ def main() -> None:
         if not vpath.exists():
             continue
 
-        model = YOLO(str(yolo11x_p))
         tracker = make_bytetracker(frame_rate=args.fps)
         ego_state = RollingEgoState(window_size=15)
         track_buf = TrackBuffer(max_age_s=1.5)

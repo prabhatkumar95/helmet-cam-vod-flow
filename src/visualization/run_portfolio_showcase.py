@@ -120,6 +120,14 @@ def main() -> None:
     parser.add_argument("--depth-stride", type=int, default=3)
     parser.add_argument("--privacy-stride", type=int, default=1, help="Run privacy anonymizer every N frames.")
     parser.add_argument("--no-blur", action="store_true")
+    parser.add_argument(
+        "--privacy-world",
+        action="store_true",
+        help=(
+            "Enable world-model face/plate blur by reusing the already loaded "
+            "YOLOWorld instance (no second YOLOWorld-X load)."
+        ),
+    )
     parser.add_argument("--ema-alpha", type=float, default=0.35)
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
     args = parser.parse_args()
@@ -138,11 +146,23 @@ def main() -> None:
     world_model = YOLOWorld(str(world_p))
     world_model.set_classes(INDIAN_WORLD_PROMPTS)
     depth_model = DepthAnythingEstimator(device="cuda" if use_half else "cpu")
-    anonymizer = (
-        None
-        if args.no_blur
-        else FacePlateAnonymizer(use_world=True, world_weights=str(world_p), device="cuda" if use_half else "cpu")
-    )
+    anonymizer = None
+    if not args.no_blur:
+        if args.privacy_world:
+            # Reuse the already-loaded YOLOWorld instance for face/plate blur
+            # (no second YOLOWorld-X load; zero extra VRAM/weights).
+            anonymizer = FacePlateAnonymizer(
+                use_world=True,
+                world_weights=str(world_p),
+                world_model=world_model,
+                device="cuda" if use_half else "cpu",
+            )
+        else:
+            # Default: Haar-only privacy blur (zero neural-network overhead).
+            anonymizer = FacePlateAnonymizer(use_world=False)
+
+    # Load YOLO once per process (dedupe: reused across every clip)
+    model = YOLO(str(yolo11x_p))
 
     # 2x2 grid: each pane 640x360 with 28px label strip -> 1280x776 total
     pw, ph = 640, 360
@@ -164,7 +184,6 @@ def main() -> None:
         if not vpath.exists():
             continue
 
-        model = YOLO(str(yolo11x_p))
         tracker = make_bytetracker(frame_rate=args.fps)
         ego_state = RollingEgoState(window_size=15)
         track_buf = TrackBuffer(max_age_s=1.5)
