@@ -150,6 +150,10 @@ class TrackBuffer:
         H_arr = np.asarray(H, dtype=np.float64)
         if H_arr.shape != (3, 3) or not np.all(np.isfinite(H_arr)):
             return
+        # Local scale factor of the homography's 2x2 part: under a zoom-like warp the
+        # projected box area scales by ~det_2x2 / denom^2, so compensate stored areas
+        # to keep area-growth (approach) estimates free of ego-zoom artifacts.
+        det_2x2 = abs(H_arr[0, 0] * H_arr[1, 1] - H_arr[0, 1] * H_arr[1, 0])
         for tid, hist in self.tracks.items():
             warped = []
             for t, cx, cy, area, cname in hist:
@@ -160,7 +164,8 @@ class TrackBuffer:
                 nx = (H_arr[0, 0] * cx + H_arr[0, 1] * cy + H_arr[0, 2]) / denom
                 ny = (H_arr[1, 0] * cx + H_arr[1, 1] * cy + H_arr[1, 2]) / denom
                 if np.isfinite(nx) and np.isfinite(ny):
-                    warped.append((t, float(nx), float(ny), area, cname))
+                    det_scale = float(np.clip(det_2x2 / max(denom * denom, 1e-6), 0.75, 1.35))
+                    warped.append((t, float(nx), float(ny), max(1.0, float(area * det_scale)), cname))
                 else:
                     warped.append((t, cx, cy, area, cname))
             self.tracks[tid] = warped
@@ -204,7 +209,25 @@ def classify_track_trend(
     vx = (cx - ref[1]) / dt
     vy = (cy - ref[2]) / dt
     speed = float(np.hypot(vx, vy))
-    area_growth = float((np.log(max(area_now, 1.0)) - np.log(max(ref[3], 1.0))) / dt)
+
+    # Outlier-resistant box-area trend: instead of a raw two-point endpoint log-growth
+    # (a single detection merge/jump would fake an "approaching" spike), take the median
+    # of consecutive per-step log-growth rates over the recent ~1.2 s window.
+    win = [it for it in history if t_now - it[0] <= 1.2]
+    if len(win) < 2:
+        win = history[-2:]
+    if len(win) == 2:
+        raw_rate = (np.log(max(win[1][3], 1.0)) - np.log(max(win[0][3], 1.0))) / max(
+            win[1][0] - win[0][0], 1e-3
+        )
+        area_growth = float(np.clip(raw_rate, -0.30, 0.30))
+    else:
+        step_rates = []
+        for a, b in zip(win[:-1], win[1:]):
+            step_dt = b[0] - a[0]
+            if step_dt > 1e-4:
+                step_rates.append((np.log(max(b[3], 1.0)) - np.log(max(a[3], 1.0))) / step_dt)
+        area_growth = float(np.median(step_rates)) if step_rates else 0.0
 
     center_x = 0.5 * img_w
     moving_inward = (cx < center_x and vx >= cross_vx_thresh) or (cx > center_x and vx <= -cross_vx_thresh)

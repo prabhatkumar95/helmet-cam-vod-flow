@@ -256,6 +256,26 @@ class TestTrackBufferEgoComp(unittest.TestCase):
         self.assertAlmostEqual(state.vx, 0.0, places=6)
         self.assertLess(state.speed_px_s, 18.0)
 
+    def test_homography_zoom_scales_area(self):
+        """
+        Regression: a zoom-like ego homography H = diag([1.1, 1.1, 1.0]) makes boxes
+        appear ~21% larger. apply_ego_homography must compensate stored areas so a
+        stationary object (raw 10x10 -> 11x11 over 0.1 s) shows ~0 area growth and
+        stays 'stationary' instead of faking an approach spike.
+        """
+        buf = TrackBuffer(max_age_s=5.0)
+        buf.update(1, 0.0, (0.0, 0.0, 10.0, 10.0), "car")  # center (5, 5), area 100
+
+        # Camera zooms in: warp the stored trail, scaling area by det_2x2 / denom^2.
+        buf.apply_ego_homography(np.diag([1.1, 1.1, 1.0]))
+
+        # New detection at t=0.1: stationary object now measures 11x11 (area 121).
+        buf.update(1, 0.1, (0.0, 0.0, 11.0, 11.0), "car")  # center (5.5, 5.5), area 121
+
+        st = classify_track_trend(1, buf.tracks[1], img_w=160, img_h=90)
+        self.assertAlmostEqual(st.area_growth_rate, 0.0, delta=0.05)
+        self.assertEqual(st.motion_tag, "stationary")
+
 
 class TestClassifyTrackTrend(unittest.TestCase):
     """Tests for classify_track_trend velocity/trend/projection estimation."""
@@ -272,9 +292,15 @@ class TestClassifyTrackTrend(unittest.TestCase):
         self.assertEqual(state.proj_y, 50.0)
 
     def test_approaching_when_area_grows(self):
-        """Strong box-area growth (log-growth >= 0.35 /s) yields 'approaching'."""
+        """Sustained box-area growth (per-step log-growth >= 0.35 /s) yields 'approaching'.
+
+        Note: a bare two-point window is intentionally capped at +/-0.30 /s (below the
+        0.35 approach threshold) by classify_track_trend, so the trend is exercised here
+        with a sustained 3-frame history through the step-wise median path.
+        """
         history = [
             (0.0, 100.0, 50.0, 100.0, "car"),
+            (0.5, 100.0, 50.0, 400.0, "car"),
             (1.0, 100.0, 50.0, 1000.0, "car"),
         ]
         state = classify_track_trend(1, history, img_w=160, img_h=90)
@@ -282,14 +308,42 @@ class TestClassifyTrackTrend(unittest.TestCase):
         self.assertGreater(state.area_growth_rate, 0.35)
 
     def test_receding_when_area_shrinks(self):
-        """Strong box-area shrink yields 'receding'."""
+        """Sustained box-area shrink yields 'receding' (3-frame history via median path)."""
         history = [
             (0.0, 100.0, 50.0, 1000.0, "car"),
+            (0.5, 100.0, 50.0, 400.0, "car"),
             (1.0, 100.0, 50.0, 100.0, "car"),
         ]
         state = classify_track_trend(1, history, img_w=160, img_h=90)
         self.assertEqual(state.motion_tag, "receding")
         self.assertLess(state.area_growth_rate, -0.35)
+
+    def test_single_frame_merge_area_spike(self):
+        """Regression: a one-frame area spike (detection merge) must NOT read as 'approaching'.
+
+        5 steady frames at area 1000, one jump to 1800, then steady 1800: the step-wise
+        median growth stays near 0, so the spike is rejected instead of faking approach.
+        """
+        history = [
+            (0.0, 100.0, 50.0, 1000.0, "car"),
+            (0.1, 100.0, 50.0, 1000.0, "car"),
+            (0.2, 100.0, 50.0, 1000.0, "car"),
+            (0.3, 100.0, 50.0, 1000.0, "car"),
+            (0.4, 100.0, 50.0, 1000.0, "car"),
+            (0.5, 100.0, 50.0, 1800.0, "car"),  # single-frame spike
+            (0.6, 100.0, 50.0, 1800.0, "car"),
+        ]
+        state = classify_track_trend(1, history, img_w=160, img_h=90)
+        self.assertNotEqual(state.motion_tag, "approaching")
+        self.assertLess(state.area_growth_rate, 0.35)
+
+    def test_sustained_closing_still_approaching(self):
+        """Regression: genuine sustained closing (10% area growth per 0.1 s step) stays 'approaching'."""
+        areas = [100.0 * (1.1 ** i) for i in range(6)]
+        history = [(0.1 * i, 100.0, 50.0, a, "car") for i, a in enumerate(areas)]
+        state = classify_track_trend(1, history, img_w=160, img_h=90)
+        self.assertEqual(state.motion_tag, "approaching")
+        self.assertGreater(state.area_growth_rate, 0.35)
 
     def test_crossing_in_left_to_right(self):
         """Actor left of image center moving right with vx >= 28 px/s yields 'crossing_in'."""
