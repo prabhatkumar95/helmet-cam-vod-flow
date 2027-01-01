@@ -62,6 +62,33 @@ def subtract_actor_masks(
     return free
 
 
+def fuse_drivable_masks(
+    sam_mask: np.ndarray,
+    sf_mask: np.ndarray,
+    collapse_thresh: float = 0.35,
+    drop_thresh: float = 0.25,
+) -> Tuple[Optional[np.ndarray], str]:
+    """Fuse SAM 2.1 and SegFormer-B0 road masks using center-corridor sanity.
+
+    Returns ``(binary_uint8_mask_or_None, source_tag)`` where ``source_tag`` is
+    one of ``"sam_preferred"``, ``"sf_fallback_sam_collapse"``,
+    ``"sam_fallback_sf_collapse"``, or ``"drop_both_collapsed"``.
+    """
+    sm = (np.asarray(sam_mask) > 0).astype(np.uint8)
+    sf = (np.asarray(sf_mask) > 0).astype(np.uint8)
+    sc = compute_corridor_open_ratio(sm)["CENTER"]
+    fc = compute_corridor_open_ratio(sf)["CENTER"]
+
+    if sc < drop_thresh and fc < drop_thresh:
+        return None, "drop_both_collapsed"
+    if sc < collapse_thresh and fc >= collapse_thresh:
+        return sf, "sf_fallback_sam_collapse"
+    if fc < collapse_thresh and sc >= collapse_thresh:
+        return sm, "sam_fallback_sf_collapse"
+    # Both healthy: prefer SAM 2.1 because it respects metal medians & unpaved curbs.
+    return sm, "sam_preferred"
+
+
 def compute_corridor_open_ratio(
     free_mask: np.ndarray,
     y_start_frac: float = 0.50,

@@ -13,6 +13,7 @@ if REPO_ROOT not in sys.path:
 from src.features.drivable_area import (
     compute_corridor_open_ratio,
     default_road_prompt_points,
+    fuse_drivable_masks,
     render_drivable_overlay,
     subtract_actor_masks,
 )
@@ -54,6 +55,21 @@ class TestDrivableArea(unittest.TestCase):
         self.assertEqual(out.shape, bgr.shape)
         self.assertEqual(out.dtype, np.uint8)
         self.assertGreater(int(out.sum()), 0)
+
+    def test_fuse_drivable_masks_handles_collapses(self):
+        full = np.ones((100, 100), dtype=np.uint8)
+        empty = np.zeros((100, 100), dtype=np.uint8)
+        m, tag = fuse_drivable_masks(full, full)
+        self.assertEqual(tag, "sam_preferred")
+        self.assertIsNotNone(m)
+        m, tag = fuse_drivable_masks(empty, full)
+        self.assertEqual(tag, "sf_fallback_sam_collapse")
+        self.assertEqual(int(m.sum()), int(full.sum()))
+        m, tag = fuse_drivable_masks(full, empty)
+        self.assertEqual(tag, "sam_fallback_sf_collapse")
+        m, tag = fuse_drivable_masks(empty, empty)
+        self.assertEqual(tag, "drop_both_collapsed")
+        self.assertIsNone(m)
 
     def test_module_defers_ml_imports(self):
         self.assertNotIn("torch", sys.modules)
