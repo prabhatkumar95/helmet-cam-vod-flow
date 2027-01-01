@@ -1,18 +1,30 @@
-"""Pure-CPU mock tests for the T04 unified perception pipeline.
+"""Pure-CPU mock tests for the T04 unified perception pipeline (+ T13 student distillation helpers).
 
 Injects `detector_fn`/`world_fn`/`depth_fn` mocks so the whole stack
 (ego -> fuse/track -> BEV -> attention -> 360 memory) runs with zero
-torch/ultralytics/transformers imports and no weight downloads.
+torch/ultralytics/transformers imports and no weight downloads. Also covers
+the 10-class Indian student detection helper and the T13 training-plan CLI
+(`src/training/train_indian_student.py`), which must stay GPU-import-free.
 """
 
+import io
+import json
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 
+from src.features.fused_tracker import FUSED_CLASSES
 from src.features.pipeline import (
-    VALID_PRESETS, FrameResult, HelmetPerceptionPipeline, PerceptionConfig)
+    VALID_PRESETS, FrameResult, HelmetPerceptionPipeline, PerceptionConfig,
+    _is_indian_10cls_model)
+from src.training.train_indian_student import (
+    build_train_kwargs, estimate_vram_gb, main as train_main)
 
 ML_MODULES = ("torch", "torchvision", "ultralytics", "transformers")
 
@@ -183,6 +195,104 @@ class PipelineMockTest(unittest.TestCase):
         self.assertEqual(counts["depth"], 3)
         self.assertTrue(results[-1].depth_actors)  # depth cache alive on off-stride frames
         self.assertTrue(all(a["fwd_m"] > 0.0 for a in results[-1].depth_actors))
+
+    def test_fast_preset_keeps_auto_rickshaw_and_merges_rider_without_world_model(self):
+        # T13: single-student flow — auto_rickshaw survives fusion/tracking, the riding
+        # person is merged into the motorcycle, and world_fn stays None the whole time.
+        pairs = _pair_frames(self.canvas, 5)
+        pipe = HelmetPerceptionPipeline(PerceptionConfig(preset="fast", merge_riders=True),
+                                        detector_fn=_queued_detector(pairs),
+                                        world_fn=None)
+        self.assertIsNone(pipe.world_model)
+        results = [pipe.step(frame) for _, frame in pairs]
+        for res in results:
+            flat_names = {a["cls_name"] for a in res.flat_actors}
+            state_names = {st.cls_name for st in res.active_states}
+            self.assertIn("auto_rickshaw", flat_names)  # non-COCO class preserved end-to-end
+            self.assertIn("motorcycle", flat_names)
+            self.assertNotIn("person", flat_names)      # rider folded into the motorcycle
+            self.assertIn("auto_rickshaw", state_names)  # tracked, not just detected
+            self.assertEqual(len(res.flat_actors), 2)   # motorcycle(+rider) + auto_rickshaw
+        # world model was never invoked (no cached world dets on any frame)
+        self.assertEqual(pipe.cached_world_dets, [])
+
+
+class IndianStudent10ClsModelTest(unittest.TestCase):
+    """T13: `_is_indian_10cls_model` detection for dict/list `.names` maps."""
+
+    def test_detects_student_dict_and_list_names(self):
+        student_dict = SimpleNamespace(names=dict(enumerate(FUSED_CLASSES)))
+        student_list = SimpleNamespace(names=list(FUSED_CLASSES))
+        self.assertTrue(_is_indian_10cls_model(student_dict))
+        self.assertTrue(_is_indian_10cls_model(student_list))
+        self.assertIn("auto_rickshaw", student_dict.names.values())
+
+    def test_rejects_coco_names(self):
+        coco_dict = SimpleNamespace(names={0: "person", 1: "bicycle", 2: "car", 3: "motorcycle",
+                                           4: "airplane", 5: "bus", 6: "train"})
+        coco_list = SimpleNamespace(names=["person", "bicycle", "car", "motorcycle", "bus", "truck"])
+        self.assertFalse(_is_indian_10cls_model(coco_dict))
+        self.assertFalse(_is_indian_10cls_model(coco_list))
+
+    def test_handles_missing_or_odd_names(self):
+        self.assertFalse(_is_indian_10cls_model(SimpleNamespace(names=None)))
+        self.assertFalse(_is_indian_10cls_model(SimpleNamespace(names={})))
+        self.assertFalse(_is_indian_10cls_model(object()))  # no `.names` attribute at all
+
+
+class IndianStudentTrainTest(unittest.TestCase):
+    """T13: `build_train_kwargs` defaults + CPU-only `--dry-run` CLI (zero ML imports)."""
+
+    def test_build_train_kwargs_defaults(self):
+        kw = build_train_kwargs(Path("data/cache/distill_indian_10cls/indian_helmet_10cls.yaml"),
+                                Path("runs/indian_student"))
+        self.assertEqual(kw["data"], "data/cache/distill_indian_10cls/indian_helmet_10cls.yaml")
+        self.assertEqual(kw["project"], "runs/indian_student")
+        self.assertEqual(kw["name"], "train")
+        self.assertTrue(kw["exist_ok"])
+        self.assertEqual(kw["epochs"], 25)
+        self.assertEqual(kw["batch"], 16)
+        self.assertEqual(kw["imgsz"], 640)
+        self.assertEqual(kw["workers"], 4)
+        self.assertEqual(kw["patience"], 6)
+        self.assertEqual(kw["device"], "0")
+        self.assertTrue(kw["amp"])
+        self.assertTrue(kw["cos_lr"])
+        self.assertEqual(kw["close_mosaic"], 5)
+        self.assertFalse(kw["cache"])
+        self.assertEqual(kw["seed"], 42)
+        self.assertTrue(kw["deterministic"])
+
+    def test_estimate_vram_gb_scales_transparently(self):
+        base = estimate_vram_gb("yolo11s.pt", 16, 640)
+        self.assertAlmostEqual(base, 4.8, delta=0.05)  # anchor
+        self.assertLess(estimate_vram_gb("yolo11n.pt", 16, 640), base)  # nano is lighter
+        self.assertAlmostEqual(estimate_vram_gb("yolo11s.pt", 32, 640), 2.0 * base, delta=0.05)
+        self.assertAlmostEqual(estimate_vram_gb("yolo11s.pt", 16, 320), base / 4.0, delta=0.05)
+
+    def test_train_module_defers_ml_imports(self):
+        from src.training import train_indian_student as tis
+        for mod in ML_MODULES:
+            self.assertNotIn(mod, vars(tis))  # no module-level torch/ultralytics binding
+
+    def test_dry_run_prints_plan_and_exits_zero_without_ml_imports(self):
+        with tempfile.TemporaryDirectory() as td:
+            argv = ["--dry-run", "--out-dir", str(Path(td) / "runs"),
+                    "--base-model", "yolo11n.pt", "--batch", "8"]
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = train_main(argv)
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        plan = json.loads(out[out.index("{"):out.rindex("}") + 1])
+        self.assertEqual(plan["mode"], "dry-run")
+        self.assertEqual(plan["train_kwargs"]["batch"], 8)
+        self.assertEqual(plan["train_kwargs"]["amp"], True)
+        self.assertAlmostEqual(plan["estimated_vram_gb"],
+                               estimate_vram_gb("yolo11n.pt", 8, 640), places=2)
+        self.assertEqual(plan["fused_classes"], FUSED_CLASSES)
+        for mod in ML_MODULES:
+            self.assertNotIn(mod, sys.modules)
 
 
 if __name__ == "__main__":

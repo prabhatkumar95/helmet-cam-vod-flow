@@ -25,6 +25,23 @@ from src.visualization.bev_renderer import project_ground_point
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VALID_PRESETS: Tuple[str, ...] = ("fast", "balanced", "teacher")
+
+
+def _is_indian_10cls_model(model) -> bool:
+    """True when `model` is the distilled Indian 10-class student detector.
+
+    Detected by checking whether `auto_rickshaw` (fused id 6, non-COCO) appears in
+    the model's class names; handles both dict-style (`{0: "person", ...}`) and
+    list-style (`.names == [...]`) name maps.
+    """
+    names = getattr(model, "names", None)
+    if isinstance(names, dict):
+        return "auto_rickshaw" in names.values()
+    if isinstance(names, (list, tuple)):
+        return "auto_rickshaw" in names
+    return False
+
+
 @dataclass
 class PerceptionConfig:
     preset: str = "fast"  # "fast" | "balanced" | "teacher"
@@ -111,6 +128,7 @@ class HelmetPerceptionPipeline:
             raise ValueError(f"Unknown preset {cfg.preset!r}; expected one of {VALID_PRESETS}")
         self.cfg, self.detector_fn, self.world_fn, self.depth_fn = cfg, detector_fn, world_fn, depth_fn
         self.model = self.world_model = self.depth_model = None
+        self._use_all_classes: bool = False  # True only for the 10-class Indian student detector
         self.device, self.use_half = "cpu", False
         pw, ph = cfg.proc_size
         self.ego_mask = make_ego_mask(ph, pw, bottom_frac=cfg.bottom_mask_frac)
@@ -143,6 +161,9 @@ class HelmetPerceptionPipeline:
                 [REPO_ROOT / "weights/student/yolo11s_indian.pt", REPO_ROOT / "data/yolov8n.pt", Path("yolov8n.pt")])
             world_p = None
         self.model = YOLO(det_p)
+        # 10-class Indian student (auto_rickshaw in names): all FUSED_CLASSES (0..9) come from
+        # this single model, so skip the COCO class restriction and run with world_model=None.
+        self._use_all_classes = _is_indian_10cls_model(self.model)
         if world_p is not None:
             self.world_model = YOLOWorld(world_p)
             self.world_model.set_classes(INDIAN_WORLD_PROMPTS)
@@ -167,6 +188,10 @@ class HelmetPerceptionPipeline:
     def _run_detector(self, bgr: np.ndarray) -> List[Dict]:
         if self.detector_fn is not None:
             return list(self.detector_fn(bgr))
+        if self._use_all_classes:
+            # 10-class Indian student: do NOT restrict to COCO TRAFFIC_ROAD_CLASSES; all 10
+            # FUSED_CLASSES (incl. auto_rickshaw=6, handcart=7, cow=8, dog=9) pass through.
+            return self._predict(self.model, bgr, classes=None)
         return self._predict(self.model, bgr, classes=list(TRAFFIC_ROAD_CLASSES))
 
     def _run_world(self, bgr: np.ndarray) -> List[Dict]:
