@@ -123,13 +123,18 @@ def _per_class_ap50(val_metrics) -> Dict[str, float]:
 def _measure_fp16_latency(model, device: str, imgsz: int, warmup: int = 10, runs: int = 50) -> Dict:
     """FP16 inference latency on a synthetic frame (throughput proxy, no dataset I/O)."""
     import numpy as np
+    import torch
 
     frame = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
     for _ in range(warmup):
         model.predict(frame, imgsz=imgsz, device=device, half=True, verbose=False)
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
     t0 = time.perf_counter()
     for _ in range(runs):
         model.predict(frame, imgsz=imgsz, device=device, half=True, verbose=False)
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
     dt = (time.perf_counter() - t0) / max(runs, 1)
     return {"ms_per_frame": round(dt * 1000.0, 2), "fps": round(1.0 / dt, 1) if dt > 0 else 0.0}
 
@@ -174,7 +179,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if not args.eval_only:
         model = YOLO(args.base_model)
-        model.train(**train_kwargs)
+        real_kwargs = {**train_kwargs, "project": str(out_dir.resolve())}
+        model.train(**real_kwargs)
 
     try:
         best_pt = _find_best_pt(out_dir)
@@ -192,7 +198,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     export_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(best_pt, export_path)
 
-    latency = _measure_fp16_latency(model, device=args.device, imgsz=args.imgsz)
+    # Reload fresh before predict() because Ultralytics val() leaves fused inference tensors.
+    latency = _measure_fp16_latency(YOLO(str(export_path)), device=args.device, imgsz=args.imgsz)
     peak_vram_mib = (round(torch.cuda.max_memory_allocated() / 1024 ** 2, 1)
                      if torch.cuda.is_available() else None)
 

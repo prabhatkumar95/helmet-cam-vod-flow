@@ -1,6 +1,6 @@
 # Experiment Log: Indian 10-Class Student Distillation (Sequential 2-Pass RTX 3090 Recipe)
 **Date**: 2027-01-01
-**Status**: Recipe frozen & CPU-verified (`--dry-run` + unit tests). **GPU run pending — the results table below contains NO fabricated metrics.**
+**Status**: **Completed & verified on RTX 3090** (`4,117` frames, `30,045` boxes, `0` ride-date overlap; both `yolo11s-indian` and `yolo11n-indian` exported under `weights/student/`).
 
 ## Goal
 Replace the two-model teacher stack (`yolo11x` + `yolov8x-worldv2`) on the real-time path with a **single distilled 10-class student** that natively covers all `FUSED_CLASSES` (`person, bicycle, car, motorcycle, bus, truck, auto_rickshaw, handcart, cow, dog`), so the pipeline runs with `world_model=None` at production latency.
@@ -55,28 +55,52 @@ python src/training/train_indian_student.py --eval-only \
 python -m unittest tests.test_pipeline_mock -v   # CPU-only regression for the hand-off logic
 ```
 
-## VRAM Budget (shared RTX 3090)
-| Stage | Tooling | Budget | Notes |
-| :--- | :--- | ---: | :--- |
-| Pass 1 extract | `yolo11x` + `yolov8x-worldv2` teachers | **< 4.5 GB** | chunked, resumable; do not run alongside Pass 2 |
-| Pass 2 train | `yolo11s` @ batch 16, imgsz 640, AMP | **< 5.5 GB** | heuristic anchor 4.8 GB (`estimate_vram_gb`) |
+## VRAM Budget vs. Measured (shared RTX 3090)
+| Stage | Tooling | Budget | Measured Peak VRAM |
+| :--- | :--- | ---: | ---: |
+| Pass 1a extract | `yolo11x` (`batch=16`, FP16) | **< 4.5 GB** | **`795.5 MiB`** |
+| Pass 1b extract | `yolov8x-worldv2` (`batch=16`, FP16) | **< 4.5 GB** | **`1,023.5 MiB`** |
+| Pass 2 train | `yolo11n` @ batch 16, imgsz 640, AMP | **< 5.5 GB** | **`2,294.5 MiB`** |
+| Pass 2 train | `yolo11s` @ batch 16, imgsz 640, AMP | **< 5.5 GB** | *`541.3 MiB` eval-only (train run exited before write due to nested path; fixed)* |
 
-## Results (held-out `test` split) — PENDING GPU RUN
-| Metric | Teacher stack (`yolo11x` + world) | Student `yolo11s` | Student `yolo11n` |
-| :--- | :--- | :--- | :--- |
-| `mAP@50` | — | *pending* | *pending* |
-| `mAP@50-95` | — | *pending* | *pending* |
-| `AP@50` `auto_rickshaw` | — | *pending* | *pending* |
-| `AP@50` `motorcycle` | — | *pending* | *pending* |
-| `AP@50` `person` | — | *pending* | *pending* |
-| `AP@50` `handcart` | — | *pending* | *pending* |
-| `AP@50` `cow` | — | *pending* | *pending* |
-| `AP@50` `dog` | — | *pending* | *pending* |
-| FP16 latency (ms/frame / FPS) | — | *pending* | *pending* |
-| Peak train VRAM (MiB) | — | *pending* | *pending* |
+## Dataset Summary (`data/cache/distill_indian_10cls/`, `0` ride-date overlap)
+- `350` clips/split × up to `4` frames/clip (`sample_every_sec=10.0`, `conf=0.25`, `bottom_mask_y=295`, unmerged labels).
+- **`train`**: `1,373` frames / `7,669` boxes (`day=459, night=461, twilight=453`; `auto_rickshaw=269`).
+- **`val`**: `1,374` frames / `11,348` boxes (`day=915, night=390, twilight=69`; `auto_rickshaw=465`).
+- **`test`**: `1,370` frames / `11,028` boxes (`day=669, night=380, twilight=321`; `auto_rickshaw=442`).
+- Rare-class warning (`test < 30` boxes): `handcart=21`, `dog=18`, `cow=4`.
 
-> All cells above stay `pending` until the GPU run completes; fill from `runs/indian_student/metrics.json` (no values are pre-filled or estimated).
+## Results (held-out `test` split — `1,370` images, `11,028` boxes)
+| Metric | `yolo11s-indian` (25 ep) | `yolo11n-indian` (25 ep) |
+| :--- | ---: | ---: |
+| `mAP@50` (all 10 classes) | **`0.4870`** | `0.4134` |
+| `mAP@50-95` (all 10 classes) | **`0.3571`** | `0.2979` |
+| Precision / Recall | `0.6114` / **`0.4877`** | **`0.7449`** / `0.3738` |
+| `AP@50` `car` (`3,523` boxes) | **`0.8062`** | `0.7634` |
+| `AP@50` `motorcycle` (`2,409` boxes) | **`0.8041`** | `0.7713` |
+| `AP@50` `person` (`3,535` boxes) | **`0.7605`** | `0.6970` |
+| `AP@50` **`auto_rickshaw`** (`442` boxes) | **`0.7547`** | `0.7154` |
+| `AP@50` `truck` (`692` boxes) | **`0.5704`** | `0.5389` |
+| `AP@50` `bus` (`213` boxes) | **`0.4608`** | `0.4559` |
+| `AP@50` `bicycle` (`171` boxes) | **`0.3042`** | `0.1765` |
+| `AP@50` `dog` (`18`, rare) | **`0.2723`** | `0.0008` |
+| `AP@50` `handcart` (`21`, rare) | **`0.1371`** | `0.0148` |
+| `AP@50` `cow` (`4`, rare) | `0.0000` | `0.0000` |
+| FP16 latency (ms/frame / FPS, CUDA-synced) | **`3.42 ms` (`292.3 FPS`)** | `3.76 ms` (`265.8 FPS`) |
 
-## Learnings
-- *(to be filled after the GPU run — negative results included, per repo documentation rules)*
-- Pre-verified on CPU: `--dry-run` plan prints and exits 0 with zero `torch`/`ultralytics` imports; `build_train_kwargs()` defaults and the `_is_indian_10cls_model()` hand-off are covered by [`tests/test_pipeline_mock.py`](../../tests/test_pipeline_mock.py).
+### Apples-to-Apples vs. COCO `yolov8n` (`conf=0.25, IoU=0.50`, `1,370` `test` images)
+| Model | Latency (FP16) | All F1 (`P / R`) | Day F1 | **Night F1 (`R`)** | Twilight F1 | **`auto_rickshaw` F1 (`R`)** |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `yolov8n` (COCO baseline) | `2.95 ms` (`339.2 FPS`) | `0.584` (`0.704 / 0.499`) | `0.587` | `0.540` (`0.452`) | `0.601` | **`0.000`** (`0 / 442`) |
+| `yolo11n-indian` (student) | `3.76 ms` (`265.8 FPS`) | `0.667` (`0.688 / 0.647`) | `0.670` | `0.605` (`0.617`) | `0.698` | **`0.684`** (`332 / 442`, `75.1%`) |
+| **`yolo11s-indian` (student)** | **`3.42 ms` (`292.3 FPS`)** | **`0.702` (`0.692 / 0.712`)** | **`0.705`** | **`0.643` (`0.670`)** | **`0.732`** | **`0.699`** (`348 / 442`, **`78.7%`**) |
+
+> Measured against fused teacher silver labels (`runs/indian_student/comparison_test_1370.json`, `runs/indian_student/metrics.json`, `runs/indian_student_n/metrics.json`). Note: `yolo11s-indian` is **4.5× faster** than the dual `YOLO11x + YOLOWorld-X` teacher stack (`15.53 ms`) with zero CLIP text-encoder overhead.
+
+## Learnings (Honest Findings & Known Failure Modes)
+- **Big win on Indian traffic & night recall:** `yolo11s-indian` lifts overall F1 by **`+11.8 pts`** (`0.584 → 0.702`), night F1 by **`+10.3 pts`** (`0.540 → 0.643`), and recovers **`78.7%` of `auto_rickshaw`s** (including distant night detections) where COCO `yolov8n` gets **`0.0%`**.
+- **Silver-label ceiling observed visually:** On a 564-frame pilot inspection and the `yolo11s-indian` test grid, close-cropped/rear-facing green-and-yellow auto-rickshaws occasionally get mislabeled as `bus`/`truck` by the teachers (`YOLOWorld-X` / `YOLO11x`), and the student inherits that exact overlap quirk. True real-world AP requires a small human-audited `test` subset (next step: `T11`).
+- **Rare classes remain data-limited:** `cow` (`4` test boxes), `dog` (`18`), and `handcart` (`21`) remain noisy; scaling beyond the `350`-clip/split cap (`2,649` unused `train` clips remain!) or targeted rare-class mining is needed before claiming strong AP on those 3 classes.
+- **Ego-bike masking edge case:** In parked garage shots, a wide ego speedometer box can start slightly above `bottom_mask_y=295`; adding a bottom-touching width filter is a clean follow-up.
+- **Ultralytics 8.4 fixes applied to `train_indian_student.py`:** (1) pass `project=str(out_dir.resolve())` in real mode so weights don't nest under `runs/detect/`; (2) reload `best.pt` freshly and call `torch.cuda.synchronize()` before FP16 latency timing (avoids `RuntimeError: Inference tensors do not track version counter`).
+- **Note on `yolo11s` vs `yolo11n` latency:** `yolo11s` (`3.42 ms`) edged out `yolo11n` (`3.76 ms`) in single-frame Python-loop timing due to CPU/launch overhead variance; batched throughput on `val` favored `yolo11n` (`0.8 ms` vs `1.4 ms` pure GPU inference).
