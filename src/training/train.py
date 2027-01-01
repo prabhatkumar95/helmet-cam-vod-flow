@@ -189,6 +189,14 @@ def main():
     parser.add_argument("--no-flow", action="store_true", help="Ablation: disable optical flow branch.")
     parser.add_argument("--unfreeze-backbone", action="store_true")
     parser.add_argument("--no-class-weights", action="store_true")
+    parser.add_argument(
+        "--patience", type=int, default=4,
+        help="Early-stopping patience in epochs; 0 disables early stopping.",
+    )
+    parser.add_argument(
+        "--select-by", type=str, choices=["roc_auc", "val_loss", "f1"], default="roc_auc",
+        help="Criterion used to select best.pt (higher is better; roc_auc falls back to -val_loss when AUC is undefined).",
+    )
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
@@ -263,6 +271,11 @@ def main():
         print("Note: tensorboard not installed; logging to metrics.json only.")
 
     best_f1 = -1.0
+    best_score = float("-inf")
+    epochs_without_improvement = 0
+    stopped_early_epoch = None
+    patience = int(args.patience)
+    select_by = str(args.select_by)
     history = []
 
     for epoch in range(1, num_epochs + 1):
@@ -301,9 +314,35 @@ def main():
             "val_metrics": val_metrics,
         }
         torch.save(ckpt, weights_dir / "last.pt")
-        if val_metrics["f1"] > best_f1:
-            best_f1 = val_metrics["f1"]
+
+        # best.pt selection criterion (higher is better):
+        #   roc_auc  -> val AUC (falls back to -val_loss when AUC is undefined, e.g. single-class val labels)
+        #   val_loss -> -val_loss
+        #   f1       -> val F1
+        if select_by == "roc_auc":
+            cur_score = (
+                float(val_metrics["roc_auc"]) if val_metrics["roc_auc"] is not None else -float(val_loss)
+            )
+        elif select_by == "val_loss":
+            cur_score = -float(val_loss)
+        else:
+            cur_score = float(val_metrics["f1"])
+
+        if cur_score > best_score:
+            best_score = cur_score
+            best_f1 = float(val_metrics["f1"])
+            epochs_without_improvement = 0
             torch.save(ckpt, weights_dir / "best.pt")
+        else:
+            epochs_without_improvement += 1
+
+        if patience > 0 and epochs_without_improvement >= patience:
+            stopped_early_epoch = epoch
+            print(
+                f"Early stopping: no improvement on '{select_by}' for {patience} epoch(s); "
+                f"stopping after epoch {epoch}."
+            )
+            break
 
     if writer is not None:
         writer.close()
@@ -325,6 +364,9 @@ def main():
         "experiment_name": exp_name,
         "best_epoch": int(best_ckpt["epoch"]),
         "best_val_f1": float(best_f1),
+        "best_criterion": select_by,
+        "best_score": float(best_score),
+        "stopped_early_epoch": stopped_early_epoch,
         "test_loss": float(test_loss),
         "test": test_metrics,
         "history": history,

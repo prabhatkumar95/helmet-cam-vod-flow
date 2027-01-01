@@ -66,8 +66,16 @@ def analyze_pyrlk_pair(
     ego_mask: np.ndarray,
     max_corners: int = 300,
     return_H: bool = False,
+    prev_tilt_px: Optional[float] = None,
 ) -> Optional[Dict]:
-    """Run Sparse PyrLK + RANSAC H and F on one (gray_t, gray_{t+dt}) pair."""
+    """
+    Run Sparse PyrLK + RANSAC H and F on one (gray_t, gray_{t+dt}) pair.
+
+    When `prev_tilt_px` is supplied (sequential video mode), the disturbance
+    flag uses temporal pitch jerk `|tilt_t - tilt_{t-1}|` instead of raw
+    `abs(tilt_px)`, suppressing false `severe_shake_or_bump` alarms caused by
+    a steady downward helmet-cam mount angle.
+    """
     feat_mask = ego_mask.astype(np.uint8) * 255
     p0 = cv2.goodFeaturesToTrack(
         gray1, maxCorners=max_corners, qualityLevel=0.01, minDistance=12, mask=feat_mask
@@ -136,7 +144,7 @@ def analyze_pyrlk_pair(
     else:
         f_inl = 1.0
 
-    flag = classify_disturbance(pan_px, tilt_px, roll_deg, h_inl, f_inl)
+    flag = classify_disturbance(pan_px, tilt_px, roll_deg, h_inl, f_inl, prev_tilt_px=prev_tilt_px)
     out = {
         "raw_mag": raw_med,
         "pan_px": pan_px,
@@ -196,21 +204,39 @@ def _stage1_worker(args: Tuple[Dict, int, int, float]) -> Dict:
 
     for idx in indices:
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
-        ret1, f1 = cap.read()
-        if not ret1:
+        ret0, f0 = cap.read()
+        if not ret0:
             continue
         # Advance sequentially instead of re-seeking (avoids double HEVC keyframe decode)
+        ret1, f1 = False, None
+        for _ in range(pair_step):
+            ret1, f1 = cap.read()
+            if not ret1:
+                break
+        if not ret1 or f1 is None:
+            continue
+
+        # Third frame of the micro-triplet (may be unavailable near clip end)
         ret2, f2 = False, None
         for _ in range(pair_step):
             ret2, f2 = cap.read()
             if not ret2:
                 break
-        if not ret2 or f2 is None:
-            continue
 
+        g0 = cv2.cvtColor(cv2.resize(f0, (640, 480)), cv2.COLOR_BGR2GRAY)
         g1 = cv2.cvtColor(cv2.resize(f1, (640, 480)), cv2.COLOR_BGR2GRAY)
-        g2 = cv2.cvtColor(cv2.resize(f2, (640, 480)), cv2.COLOR_BGR2GRAY)
-        res = analyze_pyrlk_pair(g1, g2, ego_mask)
+        prev_tilt_px = None
+        if ret2 and f2 is not None:
+            # Micro-triplet: the previous pair supplies tilt so classify_disturbance
+            # uses temporal jerk |tilt_t - tilt_{t-1}| instead of raw abs(tilt).
+            res0 = analyze_pyrlk_pair(g0, g1, ego_mask)
+            if res0 is not None:
+                prev_tilt_px = res0["tilt_px"]
+            g2 = cv2.cvtColor(cv2.resize(f2, (640, 480)), cv2.COLOR_BGR2GRAY)
+            res = analyze_pyrlk_pair(g1, g2, ego_mask, prev_tilt_px=prev_tilt_px)
+        else:
+            # Near clip end: fall back to the single pair without previous tilt
+            res = analyze_pyrlk_pair(g0, g1, ego_mask)
         if res is None:
             continue
         pairs.append(res)

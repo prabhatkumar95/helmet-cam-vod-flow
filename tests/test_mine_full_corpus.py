@@ -93,6 +93,41 @@ class TestAnalyzePyrlkPair(unittest.TestCase):
         self.assertEqual(result["flag"], "steady",
                         msg=f"flag should be 'steady', got {result['flag']}")
 
+    def test_prev_tilt_px_suppresses_steady_pitch_shake_false_alarm(self):
+        """
+        Synthetic steady downward-pitched shift: each consecutive pair shows
+        ~14 px tilt (constant pitch velocity -> tilt_jerk ~ 0 px).
+
+        - prev_tilt_px=None  -> raw abs(tilt) >= 10 px -> 'severe_shake_or_bump'
+        - prev_tilt_px given -> temporal jerk ~ 0 px   -> 'steady' (alarm suppressed)
+        """
+        base_img = self._create_textured_synthetic_image(seed_value=7)
+        dy = 14  # steady pitch: identical ~14 px vertical shift on every pair_step interval
+
+        # g0 -> g1 -> g2 with constant per-interval vertical shift
+        g0, g1 = self._create_shifted_pair(base_img, dx=0, dy=dy)
+        _, g2 = self._create_shifted_pair(base_img, dx=0, dy=2 * dy)
+
+        ego_mask = np.ones((g0.shape[0], g0.shape[1]), dtype=np.uint8)
+
+        # First pair: raw |tilt| ~ 14 px exceeds tilt_thresh=10 -> false bump alarm
+        res_no_prev = analyze_pyrlk_pair(g0, g1, ego_mask, prev_tilt_px=None)
+        self.assertIsNotNone(res_no_prev)
+        self.assertAlmostEqual(res_no_prev["tilt_px"], float(dy), delta=1.5,
+                               msg=f"tilt_px should be ~{dy} px, got {res_no_prev['tilt_px']}")
+        self.assertEqual(res_no_prev["flag"], "severe_shake_or_bump",
+                         msg=f"prev_tilt_px=None should flag 'severe_shake_or_bump', got {res_no_prev['flag']}")
+
+        # Second pair with previous tilt supplied: jerk |tilt_t - tilt_{{t-1}}| ~ 0 -> steady
+        res_prev = analyze_pyrlk_pair(g1, g2, ego_mask, prev_tilt_px=res_no_prev["tilt_px"])
+        self.assertIsNotNone(res_prev)
+        self.assertAlmostEqual(res_prev["tilt_px"], float(dy), delta=1.5,
+                               msg=f"tilt_px should be ~{dy} px, got {res_prev['tilt_px']}")
+        self.assertLess(abs(res_prev["tilt_px"] - res_no_prev["tilt_px"]), 1.5,
+                        msg="consecutive tilts should be nearly identical (tilt_jerk ~ 0)")
+        self.assertEqual(res_prev["flag"], "steady",
+                         msg=f"prev_tilt_px should suppress the shake flag, got {res_prev['flag']}")
+
     def test_blank_zero_image_returns_none(self):
         """On a blank all-zero image, returns None cleanly without throwing."""
         # Create blank all-zero images

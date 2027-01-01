@@ -4,13 +4,13 @@ experiment_name: "vod_fusion_baseline_100"
 paths:
   data_dir: "./data"
   cache_dir: "./data/cache"
-  splits_dir: "./data/dataset_splits"
+  splits_dir: "./data/dataset_splits/grouped"  # leak-free ride-date-grouped splits (no clip leakage across splits)
   yolo_weights: "./data/yolov8n.pt"
   weights_dir: "./weights"
   runs_dir: "./runs"
 
 data:
-  subset: "100"
+  subset: "all"  # full leak-free grouped split (grouped/all/{train,val,test}.csv)
   image_size: [640, 640] # [H, W]
   frame_stride: 1
   num_workers: 4
@@ -34,6 +34,8 @@ training:
   amp: true
   seed: 42
   save_every_epoch: true
+  patience: 4              # early-stopping patience in epochs (0 disables early stopping)
+  select_by: "roc_auc"     # best.pt criterion: roc_auc | val_loss | f1
 
 features:
   use_optical_flow: true
