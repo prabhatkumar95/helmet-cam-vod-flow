@@ -104,3 +104,28 @@ python -m unittest tests.test_pipeline_mock -v   # CPU-only regression for the h
 - **Ego-bike masking edge case:** In parked garage shots, a wide ego speedometer box can start slightly above `bottom_mask_y=295`; adding a bottom-touching width filter is a clean follow-up.
 - **Ultralytics 8.4 fixes applied to `train_indian_student.py`:** (1) pass `project=str(out_dir.resolve())` in real mode so weights don't nest under `runs/detect/`; (2) reload `best.pt` freshly and call `torch.cuda.synchronize()` before FP16 latency timing (avoids `RuntimeError: Inference tensors do not track version counter`).
 - **Note on `yolo11s` vs `yolo11n` latency:** `yolo11s` (`3.42 ms`) edged out `yolo11n` (`3.76 ms`) in single-frame Python-loop timing due to CPU/launch overhead variance; batched throughput on `val` favored `yolo11n` (`0.8 ms` vs `1.4 ms` pure GPU inference).
+
+## Instance Segmentation Extension: `SAM 2.1` Proxy Masks → `yolo11s-seg-indian`
+Prompting `sam2.1_t.pt` with the distilled teacher boxes (plus automatic filtering of `329` wide bottom-touching ego-speedometer boxes) exported **`29,710 / 29,716` (`99.98%`) pixel-accurate masks** across all `4,117` frames in **`300.65 s`** (`1,327.2 MiB` peak VRAM) into `data/cache/distill_indian_10cls_seg/` (both **YOLO-Seg** and **COCO `instances_{train,val,test}.json`**).
+
+Training `yolo11s-seg.pt` for `25` epochs (`batch=16, imgsz=640, AMP`, **`494.3 s`**, **`4,933.2 MiB`** peak VRAM) exported `weights/student/yolo11s_seg_indian.pt` and evaluated on the held-out `test` split (`1,370` images, `10,908` masks; `runs/indian_student_seg/metrics.json`):
+
+| Metric | `yolo11s-indian` (Det-only) | `yolo11s-seg-indian` (Box) | `yolo11s-seg-indian` (Mask) |
+| :--- | ---: | ---: | ---: |
+| **`mAP@50` (all 10 classes)** | `0.4870` | **`0.4949` (`+0.79 pts`)** | **`0.4377`** |
+| **`mAP@50-95` (all 10 classes)** | `0.3571` | **`0.3656` (`+0.85 pts`)** | **`0.2634`** |
+| Precision / Recall | `0.6114` / **`0.4877`** | **`0.6509` (`+4.0 pts`)** / `0.4569` | `0.6387` / `0.4189` |
+| `car` `AP@50` | `0.8062` | **`0.8097`** | `0.7593` |
+| `motorcycle` `AP@50` | **`0.8041`** | `0.7900` | `0.6702` |
+| `person` `AP@50` | `0.7605` | **`0.7685`** | `0.6476` |
+| **`auto_rickshaw` `AP@50`** | **`0.7547`** | `0.7453` | **`0.7294`** |
+| `truck` `AP@50` | `0.5704` | **`0.5810`** | `0.5002` |
+| `bus` `AP@50` | `0.4608` | **`0.4637`** | `0.3842` |
+| **`bicycle` `AP@50`** | `0.3042` | **`0.3728` (`+6.9 pts`)** | **`0.3063`** |
+| `dog` `AP@50` *(18)* | `0.2723` | **`0.2832`** | `0.2514` |
+| `handcart` `AP@50` *(21)* | **`0.1371`** | `0.1348` | `0.1287` |
+| `cow` `AP@50` *(4)* | `0.0000` | `0.0000` | `0.0000` |
+| FP16 latency (single-frame, CUDA-synced) | **`3.42 ms` (`292.3 FPS`)** | **`5.43 ms` (`184.0 FPS`)** | *(same forward pass)* |
+
+- **Key takeaway:** Adding `SAM 2.1` instance-mask supervision + ego-speedometer filtering **beat detection-only `yolo11s-indian`** on box `mAP@50` (`+0.79`), box `mAP@50–95` (`+0.85`), Precision (`+4.0 pts`), and `bicycle` `AP@50` (`+6.9 pts`), while delivering clean pixel-level silhouettes at **`184 FPS`** (`5.43 ms`) on a single RTX 3090.
+- **Note on directory symlinks:** Ultralytics resolves directory symlinks before mapping `/images/ → /labels/`. `src/training/export_sam_masks.py` now creates **per-file `.jpg` symlinks** so training reads the exported seg polygons cleanly with zero disk duplication.

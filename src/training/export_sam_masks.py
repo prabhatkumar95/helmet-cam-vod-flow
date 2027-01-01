@@ -192,11 +192,19 @@ def write_seg_dataset_yaml(dataset_root: Path) -> Path:
 
 
 def _ensure_image_symlink(src_dir: Path, dst_dir: Path) -> None:
-    """Symlink ``dst_dir -> src_dir`` if not already present (zero disk duplication)."""
-    dst_dir.parent.mkdir(parents=True, exist_ok=True)
-    if dst_dir.is_symlink() or dst_dir.exists():
-        return
-    os.symlink(src_dir.resolve(), dst_dir)
+    """Create per-file symlinks in ``dst_dir`` pointing to JPEGs in ``src_dir``.
+
+    Avoids directory-level symlinks because Ultralytics resolves them before
+    mapping ``/images/`` -> ``/labels/``, which would read detection labels
+    instead of the exported seg polygon labels.
+    """
+    if dst_dir.is_symlink():
+        dst_dir.unlink()
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for img in sorted(src_dir.glob("*.jpg")):
+        link = dst_dir / img.name
+        if not link.exists():
+            os.symlink(img.resolve(), link)
 
 
 def _resolve_path(raw: str) -> Path:
