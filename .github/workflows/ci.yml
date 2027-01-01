@@ -14,5 +14,5 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install --upgrade pip
-      - run: pip install numpy opencv-python-headless pandas scikit-learn pyyaml Pillow matplotlib pytest ruff
+      - run: pip install numpy opencv-python-headless pandas scikit-learn pyyaml Pillow matplotlib tqdm pytest ruff
       - run: python -m unittest discover -s tests -v
