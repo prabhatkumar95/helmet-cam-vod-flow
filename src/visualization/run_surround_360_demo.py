@@ -38,7 +38,11 @@ from src.features.fused_tracker import (
     make_bytetracker,
 )
 from src.features.mine_full_corpus import analyze_pyrlk_pair, resolve_raw_video_path
-from src.features.monocular_depth import DepthAnythingEstimator, sample_box_depth_m
+from src.features.monocular_depth import (
+    DepthAnythingEstimator,
+    project_depth_actor_bev,
+    sample_box_depth_m,
+)
 from src.features.surround_memory import SurroundMemory360, WarningEngine, filter_rider_focus
 from src.features.traffic_dynamics import (
     EMAAttentionSmoother,
@@ -225,9 +229,8 @@ def main() -> None:
                 flat_lat, flat_fwd = project_ground_point(cx_b, y2, pw, ph)
                 if depth_model is not None:
                     fwd_m = sample_box_depth_m(cached_depth, (x1, y1, x2, y2), fallback_m=flat_fwd)
-                    lat_m = float(((cx_b - 0.5 * pw) / (0.5 * pw)) * fwd_m * 0.48)
-                    proj_lat = float(((st.proj_x - 0.5 * pw) / (0.5 * pw)) * fwd_m * 0.48)
-                    proj_bev = (proj_lat, fwd_m)
+                    lat_m, fwd_m, proj_bev = project_depth_actor_bev(
+                        cx_b, st.proj_x, fwd_m, pw, area_growth_rate=st.area_growth_rate, horizon_s=0.7)
                 else:
                     lat_m, fwd_m = flat_lat, flat_fwd
                     proj_bev = project_ground_point(st.proj_x, min(ph - 1.0, st.proj_y + 0.5 * (y2 - y1)), pw, ph)

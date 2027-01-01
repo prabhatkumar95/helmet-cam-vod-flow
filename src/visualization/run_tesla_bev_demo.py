@@ -39,7 +39,11 @@ from src.features.fused_tracker import (
     make_bytetracker,
 )
 from src.features.mine_full_corpus import analyze_pyrlk_pair, resolve_raw_video_path
-from src.features.monocular_depth import DepthAnythingEstimator, sample_box_depth_m
+from src.features.monocular_depth import (
+    DepthAnythingEstimator,
+    project_depth_actor_bev,
+    sample_box_depth_m,
+)
 from src.features.traffic_dynamics import (
     EMAAttentionSmoother,
     RollingEgoState,
@@ -245,10 +249,8 @@ def main() -> None:
 
                 if need_depth:
                     d_fwd = sample_box_depth_m(cached_depth, (x1, y1, x2, y2), fallback_m=fwd_m)
-                    xn = (cx_box - 0.5 * pw) / (0.5 * pw)
-                    d_lat = float(xn * d_fwd * 0.48)
-                    d_proj_xn = (st.proj_x - 0.5 * pw) / (0.5 * pw)
-                    d_proj_lat = float(d_proj_xn * d_fwd * 0.48)
+                    d_lat, d_fwd, d_proj_bev = project_depth_actor_bev(
+                        cx_box, st.proj_x, d_fwd, pw, area_growth_rate=st.area_growth_rate, horizon_s=0.7)
                     bev_actors_depth.append(
                         {
                             "cls_name": cname,
@@ -256,7 +258,7 @@ def main() -> None:
                             "lat_m": d_lat,
                             "fwd_m": d_fwd,
                             "trail_bev": trail_bev[-6:],
-                            "proj_bev": (d_proj_lat, d_fwd),
+                            "proj_bev": d_proj_bev,
                         }
                     )
 

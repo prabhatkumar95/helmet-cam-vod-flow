@@ -16,7 +16,7 @@ from src.features.ego_motion_comp import make_ego_mask
 from src.features.fused_tracker import (
     FUSED_ID_TO_NAME, INDIAN_WORLD_PROMPTS, fuse_and_pack_detections, make_bytetracker)
 from src.features.mine_full_corpus import analyze_pyrlk_pair
-from src.features.monocular_depth import sample_box_depth_m
+from src.features.monocular_depth import project_depth_actor_bev, sample_box_depth_m
 from src.features.surround_memory import SurroundMemory360, WarningEngine, WarningState, filter_rider_focus
 from src.features.traffic_dynamics import (
     EMAAttentionSmoother, RollingEgoState, TRAFFIC_ROAD_CLASSES, TrackBuffer, TrackState,
@@ -188,6 +188,8 @@ class HelmetPerceptionPipeline:
 
     def reset_clip_state(self) -> None:
         """Reset all per-clip state WITHOUT reloading any neural network."""
+        if self.depth_model is not None and hasattr(self.depth_model, "reset"):
+            self.depth_model.reset()
         self.prev_gray: Optional[np.ndarray] = None
         self.frame_idx = 0
         self.cached_world_dets: List[Dict] = []
@@ -248,11 +250,11 @@ class HelmetPerceptionPipeline:
                                 "proj_bev": flat_proj})
             if self.cached_depth is not None:
                 fwd_m = sample_box_depth_m(self.cached_depth, (x1, y1, x2, y2), fallback_m=flat_fwd)
-                lat_m = float(((cx_b - 0.5 * pw) / (0.5 * pw)) * fwd_m * 0.48)
-                proj_lat = float(((st.proj_x - 0.5 * pw) / (0.5 * pw)) * fwd_m * 0.48)
+                lat_m, fwd_m, proj_bev = project_depth_actor_bev(
+                    cx_b, st.proj_x, fwd_m, pw, area_growth_rate=st.area_growth_rate, horizon_s=0.7)
                 depth_actors.append({"track_id": tid, "cls_name": cname, "motion_tag": st.motion_tag,
                                      "area_growth_rate": st.area_growth_rate, "lat_m": lat_m, "fwd_m": fwd_m,
-                                     "proj_bev": (proj_lat, fwd_m)})
+                                     "proj_bev": proj_bev})
         self.track_buf.prune(t_s)
         stage_ms["bev_project"] = (time.perf_counter() - t0) * 1000.0
         t0 = time.perf_counter()

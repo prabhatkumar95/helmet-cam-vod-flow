@@ -12,6 +12,8 @@ import unittest
 import numpy as np
 
 from src.features.monocular_depth import (
+    DepthScaleNormalizer,
+    project_depth_actor_bev,
     sample_box_depth_m,
     relative_inv_depth_to_meters,
 )
@@ -99,6 +101,58 @@ class TestRelativeInvDepthToMeters(unittest.TestCase):
         self.assertEqual(out.shape, (32, 32))
         self.assertEqual(out.dtype, np.float32)
         self.assertTrue(np.all(out == np.float32(expected)))
+
+
+class TestDepthScaleNormalizer(unittest.TestCase):
+    """Tests for EMA depth-scale normalization against foreground spikes."""
+
+    def test_ema_scale_resists_foreground_spike(self):
+        """A huge bright patch entering inv_depth must NOT wildly re-scale background
+        meters when the EMA normalizer is used, while the unsmoothed per-frame
+        percentile mapping shifts far more (>50%)."""
+        h, w = 90, 160
+        # Deterministic background: horizontal ramp 0.1 .. 0.6 (same in every row)
+        ramp = 0.1 + 0.5 * (np.arange(w, dtype=np.float32) / float(w - 1))
+        base = np.tile(ramp, (h, 1)).astype(np.float32)
+        # Huge bright patch (very high inverse depth) covers ~17% of the frame
+        spike = base.copy()
+        spike[10:40, 40:120] = 1.0
+        # A background pixel: inside the unmasked ROI (row < int(90*0.82)=73) but
+        # far from the bright patch.
+        bg = (70, 80)
+
+        # EMA-normalized path: warm up on the stable frame, then hit with the spike
+        normalizer = DepthScaleNormalizer(alpha=0.15)
+        d0 = normalizer.to_meters(base)
+        d1 = normalizer.to_meters(spike)
+        bg0, bg1 = float(d0[bg]), float(d1[bg])
+        self.assertGreater(bg0, 0.0)
+        shift_ema = abs(bg1 - bg0) / bg0
+
+        # Unsmoothed path: per-frame percentiles recompute on the spike frame
+        r0 = relative_inv_depth_to_meters(base)
+        r1 = relative_inv_depth_to_meters(spike)
+        raw0, raw1 = float(r0[bg]), float(r1[bg])
+        self.assertGreater(raw0, 0.0)
+        shift_raw = abs(raw1 - raw0) / raw0
+
+        self.assertLess(shift_ema, 0.20, f"EMA-normalized bg shift too large: {shift_ema:.3f}")
+        self.assertGreater(shift_raw, 0.50, f"unsmoothed shift should be clearly larger: {shift_raw:.3f}")
+        self.assertGreater(shift_raw, shift_ema)
+
+
+class TestProjectDepthActorBev(unittest.TestCase):
+    """Tests for the pure depth-aware BEV projection helper."""
+
+    def test_approaching_actor_projects_closer_in_fwd_m(self):
+        """Straight-ahead actor with growing image area projects closer than its
+        current depth over the 0.7 s horizon."""
+        lat_m, fwd_m, proj_bev = project_depth_actor_bev(
+            320.0, 320.0, 12.0, 640, area_growth_rate=0.8, horizon_s=0.7)
+        self.assertEqual(fwd_m, 12.0)  # current depth passthrough
+        self.assertAlmostEqual(lat_m, 0.0, places=6)  # dead center -> zero lateral
+        self.assertLess(proj_bev[1], 10.0)  # approaching -> pulled closer
+        self.assertAlmostEqual(proj_bev[0], 0.0, places=6)  # still dead center
 
 
 if __name__ == "__main__":
