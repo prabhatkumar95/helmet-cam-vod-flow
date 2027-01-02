@@ -358,6 +358,7 @@ def render_surround_360_hud(
     max_fwd_m: float = 28.0,
     max_rear_m: float = 10.0,
     max_lat_m: float = 11.5,
+    road_edges_bev: Optional[Tuple[Sequence[Tuple[float, float]], Sequence[Tuple[float, float]]]] = None,
 ) -> np.ndarray:
     """
     Render an ego-centered approximate 360-degree Rider Surround HUD:
@@ -380,9 +381,34 @@ def render_surround_360_hud(
     # Bright live forward camera frustum cone vs dark rear/side memory zone
     tl = to_px(-max_fwd_m * 0.50, max_fwd_m)
     tr = to_px(max_fwd_m * 0.50, max_fwd_m)
-    cv2.fillConvexPoly(canvas, np.array([tl, tr, (ego_px, ego_py)], dtype=np.int32), (38, 30, 24), cv2.LINE_AA)
-    cv2.line(canvas, (ego_px, ego_py), tl, (78, 66, 56), 1, cv2.LINE_AA)
-    cv2.line(canvas, (ego_px, ego_py), tr, (78, 66, 56), 1, cv2.LINE_AA)
+    cv2.fillConvexPoly(canvas, np.array([tl, tr, (ego_px, ego_py)], dtype=np.int32), (34, 27, 22), cv2.LINE_AA)
+    cv2.line(canvas, (ego_px, ego_py), tl, (68, 56, 48), 1, cv2.LINE_AA)
+    cv2.line(canvas, (ego_px, ego_py), tr, (68, 56, 48), 1, cv2.LINE_AA)
+
+    # Dark-mode BEV road surface + crisp road-boundary lines & dashed ego-lane guides
+    if road_edges_bev is not None:
+        left_bev, right_bev = road_edges_bev
+        if len(left_bev) >= 2 and len(right_bev) >= 2:
+            left_px = [to_px(float(lm), float(fm)) for lm, fm in left_bev]
+            right_px = [to_px(float(lm), float(fm)) for lm, fm in right_bev]
+            slab_pts = np.asarray(left_px + right_px[::-1], dtype=np.int32)
+            road_ov = canvas.copy()
+            cv2.fillPoly(road_ov, [slab_pts], (58, 52, 48), cv2.LINE_AA)
+            cv2.addWeighted(road_ov, 0.55, canvas, 0.45, 0, canvas)
+            # Crisp outer road-edge boundaries (light cool-slate)
+            cv2.polylines(canvas, [np.asarray(left_px, dtype=np.int32)], False, (195, 198, 205), 2, cv2.LINE_AA)
+            cv2.polylines(canvas, [np.asarray(right_px, dtype=np.int32)], False, (195, 198, 205), 2, cv2.LINE_AA)
+            # Subtle dashed ego-lane lines flanking the bike (+/- 1.75 m offset from road center)
+            n_pair = min(len(left_bev), len(right_bev))
+            for lane_off in (-1.75, 1.75):
+                lane_pts = []
+                for idx in range(n_pair):
+                    cx_m = 0.5 * (float(left_bev[idx][0]) + float(right_bev[idx][0]))
+                    fm = 0.5 * (float(left_bev[idx][1]) + float(right_bev[idx][1]))
+                    lx_m = float(np.clip(cx_m + lane_off, float(left_bev[idx][0]) + 0.3, float(right_bev[idx][0]) - 0.3))
+                    lane_pts.append(to_px(lx_m, fm))
+                for idx in range(0, len(lane_pts) - 1, 2):
+                    cv2.line(canvas, lane_pts[idx], lane_pts[idx + 1], (125, 130, 140), 1, cv2.LINE_AA)
 
     # Full 360-degree distance rings (5 m / 10 m / 18 m / 25 m)
     for dm in (5, 10, 18, 25):

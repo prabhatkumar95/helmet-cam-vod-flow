@@ -251,6 +251,39 @@ class RoadRibbonSmoother:
         return out
 
 
+def project_road_edges_to_bev(
+    ribbon_poly: Optional[np.ndarray],
+    img_w: int,
+    img_h: int,
+    max_abs_lat_m: float = 10.5,
+) -> Optional[Tuple[List[Tuple[float, float]], List[Tuple[float, float]]]]:
+    """Project a fitted ``(2*N, 2)`` road-ribbon polygon into BEV ``(lat_m, fwd_m)`` edges.
+
+    Returns ``(left_edge_bev, right_edge_bev)`` ordered near -> far, or ``None``.
+    """
+    if ribbon_poly is None:
+        return None
+    pts = np.asarray(ribbon_poly, dtype=np.float32).reshape(-1, 2)
+    if len(pts) < 4 or len(pts) % 2 != 0:
+        return None
+    from src.visualization.bev_renderer import project_ground_point
+
+    n = len(pts) // 2
+    left_img = pts[:n]            # bottom -> top
+    right_img = pts[n:][::-1]     # reverse top -> bottom so both go bottom -> top
+
+    def _proj(seq: np.ndarray) -> List[Tuple[float, float]]:
+        out: List[Tuple[float, float]] = []
+        for x, y in seq:
+            lat_m, fwd_m = project_ground_point(float(x), float(y), img_w, img_h)
+            lat_m = float(np.clip(lat_m, -max_abs_lat_m, max_abs_lat_m))
+            out.append((lat_m, float(fwd_m)))
+        out.sort(key=lambda p: p[1])
+        return out
+
+    return _proj(left_img), _proj(right_img)
+
+
 def render_road_ribbon(
     bgr: np.ndarray,
     ribbon_poly: Optional[np.ndarray],

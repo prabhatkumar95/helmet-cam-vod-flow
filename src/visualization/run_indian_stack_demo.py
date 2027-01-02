@@ -220,8 +220,8 @@ def main() -> None:
     parser.add_argument("--show-actor-polys", action="store_true", help="Overlay magenta actor mask outlines on RGB pane.")
     parser.add_argument("--show-corridor-bar", action="store_true", help="Overlay L/C/R open-corridor text bar on RGB pane.")
     parser.add_argument("--show-free-space", action="store_true", help="Backwards-compatible shortcut for --road-style free (carve actor masks out of road overlay).")
-    parser.add_argument("--road-style", type=str, default="ribbon", choices=["ribbon", "surface", "free"],
-                        help="ribbon = calm geometric road envelope (default); surface = continuous road surface; free = carved drivable pixels.")
+    parser.add_argument("--road-style", type=str, default="none", choices=["none", "ribbon", "surface", "free"],
+                        help="none = clean camera feed with road lanes in the BEV HUD (default); ribbon/surface/free = RGB overlay.")
     parser.add_argument("--road-alpha", type=float, default=0.16, help="Road overlay opacity (lower = cleaner).")
     args = parser.parse_args()
 
@@ -236,6 +236,7 @@ def main() -> None:
         RoadRibbonSmoother,
         compute_corridor_open_ratio,
         fit_road_ribbon,
+        project_road_edges_to_bev,
         render_drivable_overlay,
         render_road_ribbon,
         subtract_actor_masks,
@@ -394,9 +395,12 @@ def main() -> None:
                 corridor_acc[key] += corridor[key]
                 clip_corridor[key] += corridor[key]
 
-            if road_style == "ribbon":
+            ribbon_poly = ribbon_smoother.update(fit_road_ribbon(cached_drivable))
+            road_edges_bev = project_road_edges_to_bev(ribbon_poly, PW, PH)
+            if road_style == "none":
+                rgb_overlay = bgr.copy()
+            elif road_style == "ribbon":
                 # Calm geometric road envelope flowing smoothly behind vehicles.
-                ribbon_poly = ribbon_smoother.update(fit_road_ribbon(cached_drivable))
                 rgb_overlay = render_road_ribbon(bgr, ribbon_poly, alpha=args.road_alpha)
             else:
                 display_mask = free_mask if road_style == "free" else cached_drivable
@@ -503,6 +507,7 @@ def main() -> None:
             hud_panel = render_surround_360_hud(
                 HUD_W, PH, focus_actors, ego_reg, t_reg,
                 focus_com_x_norm=focus_x_norm, warning_state=wstate,
+                road_edges_bev=road_edges_bev,
             )
 
             canvas = np.full((OUT_H, OUT_W, 3), BG_BGR, dtype=np.uint8)
