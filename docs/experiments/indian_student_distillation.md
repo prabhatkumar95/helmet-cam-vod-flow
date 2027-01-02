@@ -129,3 +129,73 @@ Training `yolo11s-seg.pt` for `25` epochs (`batch=16, imgsz=640, AMP`, **`494.3 
 
 - **Key takeaway:** Adding `SAM 2.1` instance-mask supervision + ego-speedometer filtering **beat detection-only `yolo11s-indian`** on box `mAP@50` (`+0.79`), box `mAP@50–95` (`+0.85`), Precision (`+4.0 pts`), and `bicycle` `AP@50` (`+6.9 pts`), while delivering clean pixel-level silhouettes at **`184 FPS`** (`5.43 ms`) on a single RTX 3090.
 - **Note on directory symlinks:** Ultralytics resolves directory symlinks before mapping `/images/ → /labels/`. `src/training/export_sam_masks.py` now creates **per-file `.jpg` symlinks** so training reads the exported seg polygons cleanly with zero disk duplication.
+
+## v2 Full-Train Scale-Up: `yolo11s-seg-indian-v2`
+**Date**: 2027-01-02
+**Status**: **Completed & verified on RTX 3090** — train split scaled **`1,373 → 6,607` frames** (`7,669 → 47,282` boxes) while `val`/`test` stayed untouched, so the held-out comparison below is apples-to-apples. Weights exported locally as `weights/student/yolo11s_seg_indian_v2.pt` (`weights/` is gitignored).
+
+### Dataset growth (train-only re-extraction)
+| | v1 | v2 |
+| :--- | ---: | ---: |
+| Train frames | `1,373` | **`6,607`** (`4.8×`) |
+| Train boxes | `7,669` | **`47,282`** (`6.2×`) |
+| Train clips | `350` (capped) | **`2,981`** (all; `--max-clips-per-split 0`) |
+| `val` / `test` frames | `1,374` / `1,370` | `1,374` / `1,370` (**untouched**) |
+
+- Re-extraction (`data/cache/distill_indian_10cls/summary.json`): `sample_every_sec=20.0`, `max_frames_per_clip=2`, `filter_ego_speedo: true`, unmerged labels, `zero_date_overlap: true` (leak-free date check re-verified across all 3 split CSVs). Teacher peaks: `yolo11x` **`1,123.0 MiB`**, `yolov8x-worldv2` **`1,295.6 MiB`** (`batch=24`, still < 4.5 GB budget).
+- SAM `2.1_t` mask export (`data/cache/distill_indian_10cls_seg/summary.json`): **`47,263` train masks** (`1,373` v1 images resumed, `18` degenerate polygons skipped) in **`443.65 s`** at **`1,320.8 MiB`** peak VRAM.
+
+### Results — held-out `test` (`1,370` images, `10,908` masks)
+| Metric | v1 `yolo11s-seg-indian` | v2 `yolo11s-seg-indian-v2` | Δ |
+| :--- | ---: | ---: | ---: |
+| **Box `mAP@50`** | `0.4949` | **`0.5875`** | **`+0.0926`** |
+| **Box `mAP@50-95`** | `0.3656` | **`0.4536`** | **`+0.0880`** |
+| Box Precision / Recall | `0.6509` / `0.4569` | `0.5822` / **`0.5366`** | `−0.0687` / **`+0.0797`** |
+| **Mask `mAP@50`** | `0.4377` | **`0.5212`** | **`+0.0835`** |
+| **Mask `mAP@50-95`** | `0.2634` | **`0.3258`** | **`+0.0624`** |
+| Mask Precision / Recall | `0.6387` / `0.4189` | **`0.6684`** / **`0.4870`** | `+0.0297` / **`+0.0681`** |
+| FP16 latency (single-frame, CUDA-synced) | `5.43 ms` (`184.0 FPS`) | **`4.59 ms` (`217.8 FPS`)** | faster |
+| Train time (25 ep, `batch=16`, AMP) | `494.3 s` | `1,509.6 s` | +`1,015.3 s` |
+| Peak train VRAM | `4,933.2 MiB` | `5,081.0 MiB` | +`147.8 MiB` (< 5.5 GB budget) |
+
+#### Per-class `AP@50` — Box & Mask (all 10 classes)
+| Class | Box v1 | Box v2 | Box Δ | Mask v1 | Mask v2 | Mask Δ |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `person` | `0.7685` | **`0.8227`** | `+0.0542` | `0.6476` | **`0.7126`** | `+0.0650` |
+| `bicycle` | `0.3728` | **`0.4801`** | `+0.1073` | `0.3063` | **`0.4122`** | `+0.1059` |
+| `car` | `0.8097` | **`0.8599`** | `+0.0502` | `0.7593` | **`0.8122`** | `+0.0529` |
+| `motorcycle` | `0.7900` | **`0.8516`** | `+0.0616` | `0.6702` | **`0.7285`** | `+0.0583` |
+| `bus` | `0.4637` | **`0.6653`** | `+0.2016` | `0.3842` | **`0.5581`** | `+0.1739` |
+| `truck` | `0.5810` | **`0.6986`** | `+0.1176` | `0.5002` | **`0.6122`** | `+0.1120` |
+| `auto_rickshaw` | `0.7453` | **`0.8348`** | `+0.0895` | `0.7294` | **`0.8172`** | `+0.0878` |
+| `handcart` *(21 test boxes)* | **`0.1348`** | `0.1033` | **`−0.0315`** | **`0.1287`** | `0.0974` | **`−0.0313`** |
+| `cow` *(4 test boxes)* | `0.0000` | `0.0284` | `+0.0284` | `0.0000` | `0.0055` | `+0.0055` |
+| `dog` *(18 test boxes)* | `0.2832` | **`0.5299`** | **`+0.2467`** | `0.2514` | **`0.4565`** | **`+0.2051`** |
+
+- **Honest caveats:** `handcart` **dipped** (`0.1348 → 0.1033` box, `0.1287 → 0.0974` mask) — with only `120` train / `21` test boxes it remains the noisiest measurement and did not benefit from the scale-up; `cow` is still noise-limited (`22` train boxes) though it finally registers non-zero AP. Box Precision traded **`−6.9` pts** for **`+8.0` pts** Recall (more aggressive predictions); every other class — mask included — improved.
+- **Key takeaway:** `4.8×` train data lifts box `mAP@50` **`+9.3` pts** and mask `mAP@50` **`+8.4` pts** at *lower* latency (`4.59 ms` / `217.8 FPS` vs `5.43 ms` / `184.0 FPS`) and within the same VRAM budget — the v1 ceiling on `dog`/`bus`/`truck`/`bicycle` was data, not architecture; `handcart`/`cow` still need targeted rare-class mining.
+
+### Exact CLI Reproduction (RTX 3090)
+```bash
+conda activate helmet_cam_data
+cd /home/prabhat-kumar/ssd/Projects/helmet-cam-vod-flow
+
+# 1) Train-split-only re-extraction (val/test untouched; date-overlap check still covers all 3 CSVs)
+python src/training/extract_distill_dataset.py \
+    --splits train \
+    --max-clips-per-split 0 --sample-every-sec 20.0 --max-frames-per-clip 2 \
+    --batch-size 24
+
+# 2) SAM 2.1 mask export for the new train frames (resumes the 1,373 v1 masks)
+python src/training/export_sam_masks.py --splits train --resume
+
+# 3) Train + test eval + export (25 epochs completed; writes runs/indian_student_seg_v2/metrics.json)
+python src/training/train_indian_student.py \
+    --data-yaml data/cache/distill_indian_10cls_seg/indian_helmet_10cls_seg.yaml \
+    --base-model yolo11s-seg.pt \
+    --out-dir runs/indian_student_seg_v2 \
+    --export-best weights/student/yolo11s_seg_indian_v2.pt \
+    --epochs 25 --batch 16 --imgsz 640 --workers 4 --patience 6 --device 0
+```
+
+- **Artifacts:** `runs/indian_student_seg_v2/metrics.json` (all v2 numbers above, `version: v2_full_train_6607`); `weights/student/yolo11s_seg_indian_v2.pt` is exported **locally only** (`weights/` gitignored — not committed).
