@@ -216,6 +216,10 @@ def main() -> None:
     parser.add_argument("--max-ghosts", type=int, default=5, help="Focus bubble max memory ghosts.")
     parser.add_argument("--ema-alpha", type=float, default=0.35)
     parser.add_argument("--bottom-mask-frac", type=float, default=0.18)
+    parser.add_argument("--show-boxes", action="store_true", help="Overlay debug bounding boxes on RGB pane.")
+    parser.add_argument("--show-actor-polys", action="store_true", help="Overlay magenta actor mask outlines on RGB pane.")
+    parser.add_argument("--show-corridor-bar", action="store_true", help="Overlay L/C/R open-corridor text bar on RGB pane.")
+    parser.add_argument("--road-alpha", type=float, default=0.22, help="Drivable carpet opacity (lower = cleaner).")
     args = parser.parse_args()
 
     # ---- Heavy imports ONLY here: --help above exits before any of this ----
@@ -381,7 +385,12 @@ def main() -> None:
                 corridor_acc[key] += corridor[key]
                 clip_corridor[key] += corridor[key]
 
-            rgb_overlay = render_drivable_overlay(bgr, free_mask, polys)
+            rgb_overlay = render_drivable_overlay(
+                bgr,
+                free_mask,
+                polys if args.show_actor_polys else None,
+                alpha=args.road_alpha,
+            )
 
             # ---- Fuse (empty world list: student passes through cleanly) + ByteTrack ----
             _, packed = fuse_and_pack_detections(dets11, [], bottom_mask_y=mask_y, merge_riders=True)
@@ -421,9 +430,10 @@ def main() -> None:
                         "proj_bev": proj_bev,
                     }
                 )
-                col = (129, 59, 255) if cname in NON_COCO_TRACK_NAMES else TAG_COLORS_BGR.get(st.motion_tag, (140, 140, 140))
-                thick = 2 if st.motion_tag in ("approaching", "crossing_in") or cname in NON_COCO_TRACK_NAMES else 1
-                cv2.rectangle(rgb_overlay, (int(x1), int(y1)), (int(x2), int(y2)), col, thick, cv2.LINE_AA)
+                if args.show_boxes:
+                    col = (129, 59, 255) if cname in NON_COCO_TRACK_NAMES else TAG_COLORS_BGR.get(st.motion_tag, (140, 140, 140))
+                    thick = 2 if st.motion_tag in ("approaching", "crossing_in") or cname in NON_COCO_TRACK_NAMES else 1
+                    cv2.rectangle(rgb_overlay, (int(x1), int(y1)), (int(x2), int(y2)), col, thick, cv2.LINE_AA)
             track_buf.prune(t_s)
 
             # ---- Focus direction ribbon (160x90 EMA attention) ----
@@ -463,8 +473,9 @@ def main() -> None:
                 s_idx = {"LEFT": 0, "CENTER": 1, "RIGHT": 2}.get(wstate.sector, 1)
                 cv2.rectangle(rgb_overlay, (s_idx * seg_w, PH - 8), ((s_idx + 1) * seg_w, PH), bcol, -1)
 
-            # ---- Pane furniture ----
-            draw_corridor_bar(rgb_overlay, corridor)
+            # ---- Pane furniture (minimal by default) ----
+            if args.show_corridor_bar:
+                draw_corridor_bar(rgb_overlay, corridor)
             short_sl = clip["slice"].replace("_day_or_any", "").upper()
             info = f"{short_sl}  t={t_s:4.1f}s"
             (iw, _), _ = cv2.getTextSize(info, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1)
