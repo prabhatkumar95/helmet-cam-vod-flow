@@ -181,13 +181,40 @@ class TestNoGpuImports(unittest.TestCase):
 class TestDryRun(unittest.TestCase):
     """--dry-run prints the plan, returns 0, and writes nothing."""
 
+    @staticmethod
+    def _write_synthetic_splits(root: Path) -> Path:
+        import csv
+
+        splits_dir = root / "splits"
+        splits_dir.mkdir(parents=True, exist_ok=True)
+        fieldnames = ["video_path", "ride_date", "light_cond", "traffic_cond", "duration_sec"]
+        split_rows = {
+            "train": [
+                {"video_path": "t1.mp4", "ride_date": "01-Jan-2024", "light_cond": "day", "traffic_cond": "low_traffic", "duration_sec": 30},
+                {"video_path": "t2.mp4", "ride_date": "01-Jan-2024", "light_cond": "night", "traffic_cond": "high_traffic", "duration_sec": 30},
+            ],
+            "val": [
+                {"video_path": "v1.mp4", "ride_date": "02-Jan-2024", "light_cond": "day", "traffic_cond": "low_traffic", "duration_sec": 30},
+            ],
+            "test": [
+                {"video_path": "e1.mp4", "ride_date": "03-Jan-2024", "light_cond": "twilight", "traffic_cond": "low_traffic", "duration_sec": 30},
+            ],
+        }
+        for split, rows in split_rows.items():
+            with open(splits_dir / f"{split}.csv", "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=fieldnames)
+                writer.writeheader()
+                writer.writerows(rows)
+        return splits_dir
+
     def test_dry_run_returns_zero_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as td:
+            splits_dir = self._write_synthetic_splits(Path(td))
             out_dir = Path(td) / "distill_out"
             buf = io.StringIO()
             with redirect_stdout(buf):
-                rc = edd.main(["--dry-run", "--out-dir", str(out_dir),
-                               "--max-clips-per-split", "5"])
+                rc = edd.main(["--dry-run", "--split-csv-dir", str(splits_dir),
+                               "--out-dir", str(out_dir), "--max-clips-per-split", "5"])
             self.assertEqual(rc, 0)
             self.assertFalse(out_dir.exists())
             text = buf.getvalue()
@@ -196,12 +223,13 @@ class TestDryRun(unittest.TestCase):
 
     def test_dry_run_splits_train_only_prints_train_selection(self):
         with tempfile.TemporaryDirectory() as td:
+            splits_dir = self._write_synthetic_splits(Path(td))
             out_dir = Path(td) / "distill_out"
             buf = io.StringIO()
             with redirect_stdout(buf):
-                rc = edd.main(["--dry-run", "--out-dir", str(out_dir),
-                               "--splits", "train", "--workers", "4",
-                               "--max-clips-per-split", "5"])
+                rc = edd.main(["--dry-run", "--split-csv-dir", str(splits_dir),
+                               "--out-dir", str(out_dir), "--splits", "train",
+                               "--workers", "4", "--max-clips-per-split", "5"])
             self.assertEqual(rc, 0)
             self.assertFalse(out_dir.exists())  # dry-run writes nothing
             text = buf.getvalue()
