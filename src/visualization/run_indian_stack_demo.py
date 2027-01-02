@@ -219,7 +219,8 @@ def main() -> None:
     parser.add_argument("--show-boxes", action="store_true", help="Overlay debug bounding boxes on RGB pane.")
     parser.add_argument("--show-actor-polys", action="store_true", help="Overlay magenta actor mask outlines on RGB pane.")
     parser.add_argument("--show-corridor-bar", action="store_true", help="Overlay L/C/R open-corridor text bar on RGB pane.")
-    parser.add_argument("--road-alpha", type=float, default=0.22, help="Drivable carpet opacity (lower = cleaner).")
+    parser.add_argument("--show-free-space", action="store_true", help="Carve actor masks out of road overlay (default: show continuous road surface).")
+    parser.add_argument("--road-alpha", type=float, default=0.22, help="Road overlay opacity (lower = cleaner).")
     args = parser.parse_args()
 
     # ---- Heavy imports ONLY here: --help above exits before any of this ----
@@ -376,7 +377,7 @@ def main() -> None:
             ]
             polys = actor_polys_from_masks(res11, PW, PH)
 
-            # ---- Drivable region: strided SegFormer pass, per-frame CPU carve ----
+            # ---- Road surface: strided SegFormer pass; keep free_mask for metrics ----
             if k % max(1, args.drivable_stride) == 0:
                 cached_drivable = segformer.predict_drivable_mask(bgr)
             free_mask = subtract_actor_masks(cached_drivable, polys)
@@ -385,9 +386,14 @@ def main() -> None:
                 corridor_acc[key] += corridor[key]
                 clip_corridor[key] += corridor[key]
 
+            display_mask = free_mask if args.show_free_space else cached_drivable
+            if not args.show_free_space:
+                # Close small interior gaps so the road surface reads as a calm, continuous ribbon.
+                kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+                display_mask = cv2.morphologyEx((display_mask > 0).astype(np.uint8), cv2.MORPH_CLOSE, kern)
             rgb_overlay = render_drivable_overlay(
                 bgr,
-                free_mask,
+                display_mask,
                 polys if args.show_actor_polys else None,
                 alpha=args.road_alpha,
             )
