@@ -174,6 +174,42 @@ def coco_categories() -> List[Dict]:
     ]
 
 
+def _coco_anns_from_seg_label(
+    label_path: Path,
+    image_id: int,
+    img_w: int,
+    img_h: int,
+    ann_id_start: int,
+) -> Tuple[List[Dict], int, Counter]:
+    """Re-read an existing YOLO-Seg label file into COCO instance annotations.
+
+    Keeps the COCO JSON 100% complete under ``--resume``: previously exported
+    polygons are restored without re-running SAM. Returns
+    ``(annotations, next_ann_id, per-class counts)``.
+    """
+    anns: List[Dict] = []
+    counts: Counter = Counter()
+    ann_id = int(ann_id_start)
+    if not label_path.exists():
+        return anns, ann_id, counts
+    for raw in label_path.read_text(encoding="utf-8").splitlines():
+        parts = raw.strip().split()
+        if len(parts) < 7 or len(parts) % 2 != 1:
+            continue  # need cls id + >= 3 (x, y) pairs
+        cls_id = int(parts[0])
+        xs = np.asarray([float(v) for v in parts[1::2]], dtype=np.float64)
+        ys = np.asarray([float(v) for v in parts[2::2]], dtype=np.float64)
+        pts = np.column_stack((xs * float(img_w), ys * float(img_h)))
+        pts[:, 0] = np.clip(pts[:, 0], 0.0, float(img_w))
+        pts[:, 1] = np.clip(pts[:, 1], 0.0, float(img_h))
+        if polygon_area(pts) < 4.0:
+            continue
+        anns.append(polygon_to_coco_annotation(ann_id, image_id, cls_id, pts))
+        ann_id += 1
+        counts[FUSED_ID_TO_NAME.get(cls_id, str(cls_id))] += 1
+    return anns, ann_id, counts
+
+
 def write_seg_dataset_yaml(dataset_root: Path) -> Path:
     """Write ``indian_helmet_10cls_seg.yaml`` matching ``FUSED_ID_TO_NAME``."""
     yaml_path = Path(dataset_root) / "indian_helmet_10cls_seg.yaml"
@@ -219,6 +255,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", default=DEFAULT_DATA_DIR)
     parser.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
     parser.add_argument("--sam-weights", default=DEFAULT_SAM_WEIGHTS, help="e.g. sam2.1_t.pt, sam2.1_s.pt")
+    parser.add_argument("--splits", nargs="+", choices=list(SPLITS), default=list(SPLITS),
+                        help="Splits to process (default: all three).")
+    parser.add_argument("--resume", action="store_true", default=False,
+                        help="Skip SAM for images whose YOLO-Seg label already exists under "
+                             "out_dir/labels/<split>/; existing polygons are re-read into the "
+                             "COCO JSON so it stays 100%% complete.")
     parser.add_argument("--max-images-per-split", type=int, default=0, help="0 = all images")
     parser.add_argument("--epsilon-frac", type=float, default=0.004, help="Polygon simplification ratio")
     parser.add_argument("--max-points", type=int, default=80, help="Max polygon vertices per mask")
@@ -237,7 +279,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
     split_images: Dict[str, List[Path]] = {}
-    for split in SPLITS:
+    splits_active = [s for s in SPLITS if s in set(args.splits)]
+    for split in splits_active:
         imgs = sorted((data_dir / "images" / split).glob("*.jpg"))
         if args.max_images_per_split > 0:
             imgs = imgs[: args.max_images_per_split]
@@ -253,6 +296,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "splits": {s: len(v) for s, v in split_images.items()},
             "total_images": total_imgs,
             "filter_ego_speedo": not args.no_filter_ego_speedo,
+            "resume": bool(args.resume),
             "exports": ["YOLO-Seg labels + yaml", "COCO instances_{split}.json"],
         }
         print(json.dumps(plan, indent=2))
@@ -281,8 +325,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     total_boxes_prompted = 0
     total_dropped_ego = 0
     total_skipped_poly = 0
+    total_resumed = 0
 
-    for split in SPLITS:
+    for split in splits_active:
         imgs = split_images[split]
         _ensure_image_symlink(data_dir / "images" / split, out_dir / "images" / split)
         lbl_out_dir = out_dir / "labels" / split
@@ -295,6 +340,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         split_masks = 0
 
         for idx, img_p in enumerate(imgs, start=1):
+            lbl_out = lbl_out_dir / f"{img_p.stem}.txt"
+            if args.resume and lbl_out.exists():
+                # Resume: skip SAM prompting; re-read the existing YOLO-Seg
+                # polygons into COCO so instances_<split>.json stays complete.
+                frame = cv2.imread(str(img_p))
+                if frame is None:
+                    continue
+                h, w = frame.shape[:2]
+                coco_images.append({
+                    "id": idx,
+                    "file_name": img_p.name,
+                    "width": int(w),
+                    "height": int(h),
+                })
+                resumed_anns, ann_id, resumed_counts = _coco_anns_from_seg_label(
+                    lbl_out, idx, w, h, ann_id
+                )
+                coco_anns.extend(resumed_anns)
+                class_counts.update(resumed_counts)
+                split_masks += len(resumed_anns)
+                total_masks += len(resumed_anns)
+                total_resumed += 1
+                continue
+
             frame = cv2.imread(str(img_p))
             if frame is None:
                 continue
@@ -336,7 +405,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     total_masks += 1
                     class_counts[FUSED_ID_TO_NAME.get(cls_id, str(cls_id))] += 1
 
-            (lbl_out_dir / f"{img_p.stem}.txt").write_text(
+            lbl_out.write_text(
                 ("\n".join(seg_lines) + "\n") if seg_lines else "",
                 encoding="utf-8",
             )
@@ -388,6 +457,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "total_masks_exported": total_masks,
         "total_dropped_ego_speedo": total_dropped_ego,
         "total_skipped_degenerate_polys": total_skipped_poly,
+        "resume": bool(args.resume),
+        "total_resumed": total_resumed,
         "elapsed_s": elapsed_s,
         "peak_vram_mib": peak_vram_mib,
         "splits": summary_counts,

@@ -68,6 +68,21 @@ class TestDetsToYoloLines(unittest.TestCase):
             self.assertGreaterEqual(f, 0.0)
             self.assertLessEqual(f, 1.0)
 
+    def test_filter_ego_speedo_drops_wide_bottom_box_keeps_rickshaw(self):
+        dets = [
+            # Normal foreground auto_rickshaw, well above the bottom -> kept.
+            {"class": "auto_rickshaw", "conf": 0.9, "xyxy": [200, 80, 360, 240]},
+            # Wide bottom-touching ego speedometer box in a 640x360 frame
+            # (y2 >= 0.96*h, w >= 0.35*w_img, cy >= 0.78*h) -> dropped.
+            {"class": "car", "conf": 0.9, "xyxy": [120, 260, 520, 358]},
+        ]
+        kept = edd.dets_to_yolo_lines(dets, 640, 360, NO_MASK, filter_ego_speedo=True)
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(kept[0].startswith("6 "))  # auto_rickshaw -> class 6
+        # Default (filter off) keeps both boxes: backward-compatible signature.
+        unfiltered = edd.dets_to_yolo_lines(dets, 640, 360, NO_MASK)
+        self.assertEqual(len(unfiltered), 2)
+
 
 class TestDatasetYaml(unittest.TestCase):
     """write_dataset_yaml: hand-written YAML round-trips through yaml.safe_load."""
@@ -178,6 +193,22 @@ class TestDryRun(unittest.TestCase):
             text = buf.getvalue()
             self.assertIn("dry-run", text)
             self.assertIn("OK", text)  # date-overlap line
+
+    def test_dry_run_splits_train_only_prints_train_selection(self):
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "distill_out"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = edd.main(["--dry-run", "--out-dir", str(out_dir),
+                               "--splits", "train", "--workers", "4",
+                               "--max-clips-per-split", "5"])
+            self.assertEqual(rc, 0)
+            self.assertFalse(out_dir.exists())  # dry-run writes nothing
+            text = buf.getvalue()
+            self.assertIn("train:", text)  # train appears in the selection
+            self.assertNotIn("val:", text)  # val/test must not be selected
+            self.assertNotIn("test:", text)
+            self.assertIn("stage-a-workers=4", text)
 
 
 if __name__ == "__main__":

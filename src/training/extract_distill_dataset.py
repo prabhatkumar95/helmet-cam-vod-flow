@@ -48,6 +48,7 @@ from src.features.fused_tracker import (
     merge_rider_with_twowheeler,
 )
 from src.features.fuse_silver_labels import fuse_frame_detections
+from src.training.export_sam_masks import is_ego_speedo_box
 from src.utils.io import resolve_video_path
 
 SPLITS: Tuple[str, ...] = ("train", "val", "test")
@@ -97,13 +98,16 @@ def dets_to_yolo_lines(
     img_w: int,
     img_h: int,
     bottom_mask_y: int,
+    filter_ego_speedo: bool = False,
 ) -> List[str]:
     """Convert fused detection dicts (xyxy in pixel space) to YOLO label lines.
 
     Skips unknown classes, degenerate boxes (raw width/height <= 1 px or
     degenerate after clamping), and boxes whose top edge falls inside the
-    ego-bike bottom mask (`y1 >= bottom_mask_y`). Coordinates are clamped to
-    the image bounds and normalized to [0, 1].
+    ego-bike bottom mask (`y1 >= bottom_mask_y`). With `filter_ego_speedo`,
+    also drops wide bottom-touching ego speedometer boxes
+    (`is_ego_speedo_box`). Coordinates are clamped to the image bounds and
+    normalized to [0, 1].
     """
     lines: List[str] = []
     for d in dets:
@@ -115,6 +119,8 @@ def dets_to_yolo_lines(
             continue  # degenerate raw box
         if y1 >= bottom_mask_y:
             continue  # ego-bike false detection inside the bottom mask
+        if filter_ego_speedo and is_ego_speedo_box((x1, y1, x2, y2), img_w, img_h):
+            continue  # wide bottom-touching ego speedometer false detection
         x1 = max(0.0, min(float(img_w), x1))
         x2 = max(0.0, min(float(img_w), x2))
         y1 = max(0.0, min(float(img_h), y1))
@@ -296,7 +302,16 @@ def run_stage_a(
     out_dir: Path,
 ) -> Dict:
     """Stage A: decode + sample frames into `images/<split>/` at original
-    resolution, tracking everything in `frames_manifest.json` (resumable)."""
+    resolution, tracking everything in `frames_manifest.json` (resumable).
+
+    Only the splits in `--splits` (via `selected_by_split`) are extracted;
+    frames of other splits already in the manifest are never touched. Per-clip
+    decode/seek/write work runs on a `ThreadPoolExecutor` (OpenCV VideoCapture
+    releases the GIL, so threads scale without pickling overhead); `workers <= 1`
+    falls back to a plain sequential loop. Workers collect new-frame metadata
+    locally; the main thread merges every result into `manifest["frames"]` and
+    flushes it atomically every 25 clips (and at the end).
+    """
     import cv2  # lazy: CPU-only, but keeps module import GPU/CV-free
 
     images_root = out_dir / "images"
@@ -311,23 +326,22 @@ def run_stage_a(
         stem = meta.get("stem") or Path(rel).stem
         seen_stems.setdefault(split, set()).add(stem)
 
-    n_new = 0
-    n_skipped = 0
-    for split in SPLITS:
-        for row in selected_by_split.get(split, []):
-            stem = Path(row["video_path"]).stem
-            if stem in seen_stems[split]:
-                continue  # duplicate stem within the split
-            vpath = resolve_video_path(row["video_path"])
-            if not vpath.exists():
-                n_skipped += 1
-                print(f"  [stage-a] warn: video not found, skipping: {vpath}")
-                continue
-            cap = cv2.VideoCapture(str(vpath))
-            if not cap.isOpened():
-                n_skipped += 1
-                print(f"  [stage-a] warn: cannot open video, skipping: {vpath}")
-                continue
+    splits_active = [s for s in SPLITS if s in set(getattr(args, "splits", None) or SPLITS)]
+    # Frozen snapshot of already-extracted frames: workers only read this, so
+    # concurrent main-thread manifest merges can never race the workers.
+    existing_rels = set(manifest["frames"].keys())
+
+    def _extract_one(split: str, row: Dict) -> Dict:
+        """Worker body for one clip: decode + sample + imwrite. New-frame
+        metadata is collected locally and merged on the main thread only."""
+        stem = Path(row["video_path"]).stem
+        vpath = resolve_video_path(row["video_path"])
+        if not vpath.exists():
+            return {"status": "skip", "warn": f"  [stage-a] warn: video not found, skipping: {vpath}"}
+        cap = cv2.VideoCapture(str(vpath))
+        if not cap.isOpened():
+            return {"status": "skip", "warn": f"  [stage-a] warn: cannot open video, skipping: {vpath}"}
+        try:
             fps = cap.get(cv2.CAP_PROP_FPS)
             try:
                 fps = float(fps)
@@ -346,13 +360,11 @@ def run_stage_a(
                 total = int(round(duration * fps))
             idxs = _plan_frame_indices(total, fps, args.sample_every_sec, args.max_frames_per_clip)
 
-            written = 0
-            planned_present = 0
+            new_frames: Dict[str, Dict] = {}
             for idx in idxs:
                 rel = f"{split}/{stem}_f{idx:05d}.jpg"
-                if rel in manifest["frames"]:
-                    planned_present += 1  # already extracted in an earlier run
-                    continue
+                if rel in existing_rels:
+                    continue  # already extracted in an earlier run
                 cap.set(cv2.CAP_PROP_POS_FRAMES, idx)  # per-frame seek (VFR-safe)
                 ok, frame = cap.read()
                 if not ok or frame is None:
@@ -362,7 +374,7 @@ def run_stage_a(
                 if not cv2.imwrite(str(img_path), frame):
                     print(f"  [stage-a] warn: imwrite failed: {img_path}")
                     continue
-                manifest["frames"][rel] = {
+                new_frames[rel] = {
                     "rel_image": rel,
                     "split": split,
                     "stem": stem,
@@ -372,23 +384,90 @@ def run_stage_a(
                     "light_cond": row.get("light_cond"),
                     "traffic_cond": row.get("traffic_cond"),
                 }
-                written += 1
+            return {
+                "status": "ok",
+                "split": split,
+                "stem": stem,
+                "idxs": idxs,
+                "new_frames": new_frames,
+                "n_written": len(new_frames),
+            }
+        finally:
             cap.release()
 
-            if written:
-                # Incremental manifest save after every clip.
-                manifest["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-                _write_json_atomic(manifest_path, manifest)
-                n_new += written
-            # Mark the stem done only when every planned frame is on disk.
-            if all(
-                f"{split}/{stem}_f{idx:05d}.jpg" in manifest["frames"] for idx in idxs
-            ) or not idxs:
-                seen_stems[split].add(stem)
+    n_new = 0
+    n_skipped = 0
+    n_done = 0
+
+    def _merge_result(res: Dict) -> None:
+        """Main-thread-only merge of one clip result into the shared manifest."""
+        nonlocal n_new, n_skipped
+        if res.get("status") != "ok":
+            n_skipped += 1
+            if res.get("warn"):
+                print(res["warn"])
+            return
+        for rel, meta in res["new_frames"].items():
+            manifest["frames"][rel] = meta
+        n_new += res["n_written"]
+        # Mark the stem done only when every planned frame is on disk.
+        if not res["idxs"] or all(
+            f"{res['split']}/{res['stem']}_f{idx:05d}.jpg" in manifest["frames"]
+            for idx in res["idxs"]
+        ):
+            seen_stems[res["split"]].add(res["stem"])
+
+    def _save_progress() -> None:
+        manifest["generated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        _write_json_atomic(manifest_path, manifest)
+
+    # Build the task list for the requested splits only (val/test untouched).
+    tasks: List[Tuple[str, Dict]] = []
+    for split in splits_active:
+        for row in selected_by_split.get(split, []):
+            stem = Path(row["video_path"]).stem
+            if stem in seen_stems[split]:
+                continue  # duplicate stem within the split
+            tasks.append((split, row))
+
+    workers = max(1, int(getattr(args, "workers", 1)))
+    if not tasks or workers <= 1:
+        # Sequential fallback (workers <= 1).
+        for split, row in tasks:
+            n_done += 1
+            try:
+                _merge_result(_extract_one(split, row))
+            except Exception as exc:  # keep the run alive on a bad clip
+                n_skipped += 1
+                print(f"  [stage-a] warn: clip extraction failed ({split}/{row.get('video_path')}): {exc}")
+            if n_done % 25 == 0:
+                _save_progress()
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futures = {ex.submit(_extract_one, split, row): (split, row) for split, row in tasks}
+            for fut in as_completed(futures):
+                n_done += 1
+                try:
+                    _merge_result(fut.result())
+                except Exception as exc:  # keep the run alive on a bad clip
+                    split, row = futures[fut]
+                    n_skipped += 1
+                    print(
+                        f"  [stage-a] warn: clip extraction failed "
+                        f"({split}/{row.get('video_path')}): {exc}"
+                    )
+                if n_done % 25 == 0:
+                    _save_progress()  # atomic manifest flush every 25 clips
+
+    if n_new:
+        _save_progress()  # final atomic save (covers the tail < 25 clips)
 
     print(
         f"[stage-a] frames: +{n_new} new, {len(manifest['frames'])} total in manifest"
         + (f" | {n_skipped} videos skipped (missing/unreadable)" if n_skipped else "")
+        + (f" | workers={workers}" if workers > 1 else "")
     )
     return manifest
 
@@ -490,9 +569,11 @@ def run_teacher_pass(
             model.set_classes(INDIAN_WORLD_PROMPTS)
 
         n_done = 0
+        n_chunks = 0
         batch = max(1, args.batch_size)
         for i in range(0, len(todo), batch):
             chunk = todo[i: i + batch]
+            n_chunks += 1
             imgs: List = []
             valid_rels: List[str] = []
             for rel in chunk:
@@ -515,9 +596,11 @@ def run_teacher_pass(
             n_done += len(chunk)
             if n_done % (20 * batch) < batch:
                 print(f"  [stage-b/{pass_name}] {n_done}/{len(todo)} frames")
-            # Incremental save after every chunk (resumable).
-            raw["n_frames"] = len(raw["frames"])
-            _write_json_atomic(raw_path, raw)
+            # Incremental save every 10 chunks (and on the final chunk) so large
+            # runs stay resumable without 10x disk churn on every single chunk.
+            if n_chunks % 10 == 0 or i + batch >= len(todo):
+                raw["n_frames"] = len(raw["frames"])
+                _write_json_atomic(raw_path, raw)
 
         peak_vram_mib = 0.0
         if torch.cuda.is_available():
@@ -600,7 +683,10 @@ def run_stage_c(args: argparse.Namespace, manifest: Dict, out_dir: Path) -> int:
         fused = fuse_frame_detections(d11, dw, override_iou=0.50)
         if args.merge_riders:
             fused = merge_rider_with_twowheeler(fused)
-        lines = dets_to_yolo_lines(fused, det_w, det_h, bottom_mask_y)
+        lines = dets_to_yolo_lines(
+            fused, det_w, det_h, bottom_mask_y,
+            filter_ego_speedo=args.filter_ego_speedo,
+        )
         label_path = labels_root / split / f"{stem}.txt"
         label_path.parent.mkdir(parents=True, exist_ok=True)
         label_path.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
@@ -642,6 +728,7 @@ def run_stage_c(args: argparse.Namespace, manifest: Dict, out_dir: Path) -> int:
             "max_clips_per_split": args.max_clips_per_split,
             "seed": args.seed,
             "merge_riders": bool(args.merge_riders),
+            "filter_ego_speedo": bool(args.filter_ego_speedo),
         },
         "splits": {
             split: {"clips": len(clips_per_split[split]), "frames": sum(1 for m in entries.values() if (m.get("split") or "") == split)}
@@ -693,21 +780,25 @@ def _print_dry_run_plan(
 ) -> None:
     det_w, det_h = det
     bottom_mask_y = int(det_h * (1.0 - args.bottom_mask_frac))
+    # Only the requested splits appear in the extraction selection.
+    splits_active = [s for s in SPLITS if s in selected_by_split]
     print("[dry-run] distill-dataset extraction plan (writes nothing; zero GPU imports)")
     print(f"  out-dir:        {out_dir}")
     print(f"  split CSVs:     {split_csv_dir}")
+    print(f"  splits:         {', '.join(splits_active)}")
     print("  stage flow:     all = extract -> pass1(yolo11x) -> pass2(yolov8x-worldv2) -> fuse")
     print(
         f"  detection size: {det_w}x{det_h} (ultralytics imgsz={(_ceil32(det_h), _ceil32(det_w))}, "
         f"stride-32) | conf={args.conf} | bottom-mask-frac={args.bottom_mask_frac} "
-        f"(bottom_mask_y={bottom_mask_y})"
+        f"(bottom_mask_y={bottom_mask_y}) | filter-ego-speedo={bool(args.filter_ego_speedo)}"
     )
     print(
         f"  sampling:       every {args.sample_every_sec}s, max {args.max_frames_per_clip} frames/clip "
-        f"(fps<=15 assumed) | batch={args.batch_size} | seed={args.seed} | merge-riders={bool(args.merge_riders)}"
+        f"(fps<=15 assumed) | batch={args.batch_size} | seed={args.seed} | merge-riders={bool(args.merge_riders)} "
+        f"| stage-a-workers={max(1, int(args.workers))}"
     )
     total_est_frames = 0
-    for split in SPLITS:
+    for split in splits_active:
         rows = selected_by_split[split]
         est = sum(_estimate_clip_frames(r, args.sample_every_sec, args.max_frames_per_clip) for r in rows)
         total_est_frames += est
@@ -722,7 +813,7 @@ def _print_dry_run_plan(
     n_ok = 0
     n_missing = 0
     missing_samples: List[str] = []
-    for split in SPLITS:
+    for split in splits_active:
         for r in selected_by_split[split]:
             vp = resolve_video_path(r["video_path"])
             if vp.exists():
@@ -770,6 +861,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--max-clips-per-split", type=int, default=300,
                    help="Max clips per split (<=0 = use all rows). Stratified by light/traffic.")
+    p.add_argument("--splits", nargs="+", choices=SPLITS, default=list(SPLITS),
+                   help="Splits to extract/add in Stage A (others are left untouched; "
+                        "the leak-free date-overlap check still covers all 3 CSVs).")
+    p.add_argument("--workers", type=int, default=8,
+                   help="Stage A decode worker threads (<=1 = sequential loop).")
     p.add_argument("--seed", type=int, default=42, help="Selection RNG seed.")
     p.add_argument("--sample-every-sec", type=float, default=2.0,
                    help="Frame sampling interval in seconds.")
@@ -783,6 +879,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Fraction of image height masked at the bottom (ego-bike suppression).")
     p.add_argument("--merge-riders", action="store_true",
                    help="Merge riders into their two-wheelers before writing labels.")
+    p.add_argument("--filter-ego-speedo", action=argparse.BooleanOptionalAction, default=True,
+                   help="Drop wide bottom-touching ego speedometer boxes from detection labels.")
     p.add_argument("--dry-run", action="store_true",
                    help="Print the extraction plan and exit 0 (writes nothing; zero GPU imports).")
     return p
@@ -811,9 +909,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    # Select clips for the requested splits only (the date-overlap check above
+    # still covers all 3 CSVs, so leak-free guarantees hold regardless).
     selected_by_split = {
         split: select_stratified_rows(rows_by_split[split], args.max_clips_per_split, args.seed)
         for split in SPLITS
+        if split in set(args.splits)
     }
 
     if args.dry_run:
