@@ -233,10 +233,11 @@ def main() -> None:
 
     from src.evaluation.direction_metrics import center_of_mass
     from src.features.drivable_area import (
+        BEVRoadCorridorSmoother,
         RoadRibbonSmoother,
         compute_corridor_open_ratio,
+        fit_bev_road_corridor,
         fit_road_ribbon,
-        project_road_edges_to_bev,
         render_drivable_overlay,
         render_road_ribbon,
         subtract_actor_masks,
@@ -318,6 +319,7 @@ def main() -> None:
         track_buf = TrackBuffer(max_age_s=1.5)
         smoother = EMAAttentionSmoother(alpha=args.ema_alpha)
         ribbon_smoother = RoadRibbonSmoother(alpha=0.25)
+        bev_corridor_smoother = BEVRoadCorridorSmoother(alpha=0.18, hold_frames=8)
         memory = SurroundMemory360(max_age_s=3.2)
         warner = WarningEngine(persist_frames=3, cooldown_s=2.5)
         if depth_model is not None:
@@ -395,8 +397,17 @@ def main() -> None:
                 corridor_acc[key] += corridor[key]
                 clip_corridor[key] += corridor[key]
 
-            ribbon_poly = ribbon_smoother.update(fit_road_ribbon(cached_drivable))
-            road_edges_bev = project_road_edges_to_bev(ribbon_poly, PW, PH)
+            # BEV road edges: parallel corridor fitted directly in meters
+            # (image-space projection flared into a V-cone). Smoothed + held.
+            road_edges_bev = bev_corridor_smoother.update(
+                fit_bev_road_corridor(cached_drivable, PW, PH)
+            )
+            # The image-space ribbon is only needed for the "ribbon" style.
+            ribbon_poly = (
+                ribbon_smoother.update(fit_road_ribbon(cached_drivable))
+                if road_style == "ribbon"
+                else None
+            )
             if road_style == "none":
                 rgb_overlay = bgr.copy()
             elif road_style == "ribbon":

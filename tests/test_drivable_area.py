@@ -11,9 +11,11 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from src.features.drivable_area import (
+    BEVRoadCorridorSmoother,
     RoadRibbonSmoother,
     compute_corridor_open_ratio,
     default_road_prompt_points,
+    fit_bev_road_corridor,
     fit_road_ribbon,
     fuse_drivable_masks,
     render_drivable_overlay,
@@ -180,6 +182,75 @@ class TestRoadRibbon(unittest.TestCase):
         self.assertEqual(out_none.dtype, np.uint8)
         self.assertIsNot(out_none, bgr)  # returns a copy
         self.assertTrue(np.array_equal(out_none, bgr))
+
+
+class TestBEVRoadCorridor(unittest.TestCase):
+    def test_fit_bev_road_corridor_parallel_constant_width(self):
+        mask = _trapezoid_mask_with_cutout()
+        out = fit_bev_road_corridor(mask, 640, 360)
+        self.assertIsNotNone(out)
+        left, right = out
+        self.assertEqual(len(left), 16)
+        self.assertEqual(len(right), 16)
+
+        # Depths span fwd_min_m -> fwd_max_m, strictly increasing.
+        fwds = [f for _, f in left]
+        self.assertAlmostEqual(fwds[0], -2.0, places=6)
+        self.assertAlmostEqual(fwds[-1], 26.0, places=6)
+        self.assertTrue(all(b > a for a, b in zip(fwds, fwds[1:])))
+        self.assertEqual([f for _, f in right], fwds)
+
+        # Parallel edges: constant width within 1e-4, clamped to [4.0, 11.5].
+        widths = [r[0] - l[0] for l, r in zip(left, right)]
+        for w in widths:
+            self.assertGreaterEqual(w, 4.0 - 1e-9)
+            self.assertLessEqual(w, 11.5 + 1e-9)
+        self.assertLess(max(widths) - min(widths), 1e-4)
+
+    def test_fit_bev_road_corridor_empty_mask_returns_none(self):
+        empty = np.zeros((360, 640), dtype=np.uint8)
+        self.assertIsNone(fit_bev_road_corridor(empty, 640, 360))
+        self.assertIsNone(fit_bev_road_corridor(None, 640, 360))
+
+    def test_bev_corridor_smoother_ema_and_hold(self):
+        left_a = [(0.0, -2.0), (0.0, 26.0)]
+        right_a = [(4.0, -2.0), (4.0, 26.0)]
+        left_b = [(2.0, -2.0), (2.0, 26.0)]
+        right_b = [(6.0, -2.0), (6.0, 26.0)]
+
+        s = BEVRoadCorridorSmoother(alpha=0.18, hold_frames=8)
+
+        # First frame passes through unchanged.
+        out = s.update((left_a, right_a))
+        self.assertEqual(out, (left_a, right_a))
+
+        # EMA step: 0.18 * b + 0.82 * a on the lateral coord; fwd untouched.
+        out = s.update((left_b, right_b))
+        self.assertIsNotNone(out)
+        out_l = np.asarray(out[0], dtype=np.float64)
+        out_r = np.asarray(out[1], dtype=np.float64)
+        self.assertAlmostEqual(out_l[0, 0], 0.18 * 2.0 + 0.82 * 0.0, places=5)
+        self.assertAlmostEqual(out_r[0, 0], 0.18 * 6.0 + 0.82 * 4.0, places=5)
+        self.assertAlmostEqual(out_l[0, 1], -2.0, places=5)
+        self.assertAlmostEqual(out_r[1, 1], 26.0, places=5)
+        held_l, held_r = out
+
+        # Brief None frames hold the previous corridor (hold_frames = 8).
+        for _ in range(8):
+            held = s.update(None)
+            self.assertIsNotNone(held)
+            self.assertEqual(held, (held_l, held_r))
+        # One frame beyond hold_frames the corridor drops.
+        self.assertIsNone(s.update(None))
+
+        # After the drop, a fresh fit is accepted directly.
+        out = s.update((left_a, right_a))
+        self.assertEqual(out, (left_a, right_a))
+
+        # reset() cleanly forgets state.
+        s.update((left_b, right_b))
+        s.reset()
+        self.assertIsNone(s.update(None))
 
 
 if __name__ == "__main__":

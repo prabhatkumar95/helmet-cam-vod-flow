@@ -6,6 +6,9 @@ Provides:
   - Pure-CPU geometric road ribbon: ``fit_road_ribbon``, ``RoadRibbonSmoother``,
     ``render_road_ribbon`` — a calm, continuous road envelope that flows
     smoothly behind vehicles instead of jagged pixel cutouts
+  - Pure-CPU BEV road corridor: ``fit_bev_road_corridor``,
+    ``BEVRoadCorridorSmoother`` — parallel edges fitted directly in BEV
+    meters (no perspective V-cone flare), with temporal smoothing
   - Lazy GPU wrappers: ``SAMRoadSegmenter`` (``sam2.1_t.pt``) and
     ``SegFormerRoadSegmenter`` (``nvidia/segformer-b0-finetuned-cityscapes-1024-1024``)
 
@@ -282,6 +285,177 @@ def project_road_edges_to_bev(
         return out
 
     return _proj(left_img), _proj(right_img)
+
+
+def fit_bev_road_corridor(
+    road_mask: Optional[np.ndarray],
+    img_w: int,
+    img_h: int,
+    min_row_frac: float = 0.42,
+    max_row_frac: float = 0.96,
+    n_samples: int = 16,
+    min_width_m: float = 4.0,
+    max_width_m: float = 11.5,
+    max_slope: float = 0.30,
+    fwd_min_m: float = -2.0,
+    fwd_max_m: float = 26.0,
+    n_out: int = 16,
+) -> Optional[Tuple[List[Tuple[float, float]], List[Tuple[float, float]]]]:
+    """Fit a parallel road corridor directly in BEV meters.
+
+    Projecting the *image-space* mask boundary pixels through
+    ``project_ground_point`` produces a flared V-cone artifact: far rows
+    collapse to a narrow pixel span, so the projected edges converge
+    radially instead of staying parallel. This fit instead samples a handful
+    of image rows, projects the *outermost valid pixel per row* to ground
+    meters, and fits two straight parallel edges around the median lane
+    center:
+
+    - per sampled row: ``x_l``/``x_r`` are the outermost ``road_mask`` pixels
+      (rows must carry at least ``max(20, 8% of W)`` lit pixels)
+    - per row: ``project_ground_point`` on both endpoints gives
+      ``(lat_l, fwd_l)`` and ``(lat_r, fwd_r)``; keep rows with a sane width
+      (2.5-16 m) ahead of the ego (``fwd > 0.5``)
+    - ``road_w`` = median row width clamped to ``[min_width_m, max_width_m]``
+    - ``slope``/``intercept`` come from a 1st-degree polyfit of row centers
+      vs. forward distance, clamped to ``[-max_slope, max_slope]`` and
+      ``[-0.5*road_w, 0.5*road_w]``
+    - edges are sampled at ``n_out`` depths from ``fwd_min_m`` to
+      ``fwd_max_m`` and are guaranteed parallel (constant width)
+
+    Returns ``(left_bev, right_bev)`` as lists of ``(x_m, fwd_m)`` tuples,
+    or ``None`` when fewer than 3 rows project validly (mask too sparse /
+    camera not seeing road).
+
+    ``project_ground_point`` is imported lazily so this module keeps its
+    pure-CPU import profile.
+    """
+    if road_mask is None:
+        return None
+    mask = np.asarray(road_mask)
+    if mask.ndim != 2 or mask.size == 0:
+        return None
+
+    img_w = int(img_w)
+    img_h = int(img_h)
+    if img_w <= 0 or img_h <= 0:
+        return None
+    if mask.shape != (img_h, img_w):
+        # Forgiving: accept a downsampled mask (keeps callers simple).
+        mask = cv2.resize(mask, (img_w, img_h), interpolation=cv2.INTER_NEAREST)
+
+    from src.visualization.bev_renderer import project_ground_point  # lazy
+
+    row_start = int(min_row_frac * img_h)
+    row_end = int(max_row_frac * img_h)
+    if row_end <= row_start:
+        return None
+    n_samples = max(2, int(n_samples))
+    rows = np.unique(np.linspace(row_end, row_start, n_samples).astype(int))[::-1]
+
+    min_row_pixels = max(20, int(0.08 * img_w))
+    widths: List[float] = []
+    fwds: List[float] = []
+    centers: List[float] = []
+    for y in rows:
+        xs = np.flatnonzero(mask[y] > 0)
+        if xs.size < min_row_pixels:
+            continue
+        lat_l, fwd_l = project_ground_point(float(xs[0]), float(y), img_w, img_h)
+        lat_r, fwd_r = project_ground_point(float(xs[-1]), float(y), img_w, img_h)
+        if not (
+            np.isfinite(lat_l) and np.isfinite(lat_r)
+            and np.isfinite(fwd_l) and np.isfinite(fwd_r)
+        ):
+            continue
+        width = lat_r - lat_l
+        fwd = 0.5 * (fwd_l + fwd_r)
+        if not (2.5 <= width <= 16.0) or not (fwd > 0.5):
+            continue
+        widths.append(float(width))
+        fwds.append(float(fwd))
+        centers.append(float(0.5 * (lat_l + lat_r)))
+
+    if len(widths) < 3:
+        return None
+
+    road_w = float(np.clip(np.median(widths), min_width_m, max_width_m))
+    fwds_arr = np.asarray(fwds, dtype=float)
+    centers_arr = np.asarray(centers, dtype=float)
+    if np.allclose(fwds_arr, fwds_arr[0]):
+        slope = 0.0
+        intercept = float(np.median(centers_arr))
+    else:
+        slope, intercept = (float(v) for v in np.polyfit(fwds_arr, centers_arr, 1))
+    slope = float(np.clip(slope, -max_slope, max_slope))
+    intercept = float(np.clip(intercept, -0.5 * road_w, 0.5 * road_w))
+
+    left_bev: List[Tuple[float, float]] = []
+    right_bev: List[Tuple[float, float]] = []
+    for f in np.linspace(fwd_min_m, fwd_max_m, int(n_out)):
+        c = slope * float(f) + intercept
+        left_bev.append((c - 0.5 * road_w, float(f)))
+        right_bev.append((c + 0.5 * road_w, float(f)))
+    return left_bev, right_bev
+
+
+class BEVRoadCorridorSmoother:
+    """Temporal EMA + hold-last-good smoother for BEV corridor edges.
+
+    The fitted corridor is noisy frame-to-frame (mask flicker, per-row
+    projection jitter). This keeps the on-screen road stable:
+
+    - EMA on both edge arrays with ``alpha`` (higher = snappier)
+    - on ``None`` (fit failed), hold the previous corridor for up to
+      ``hold_frames`` consecutive frames, then drop it (returns ``None``)
+    - ``reset()`` clears state (e.g. between clips)
+
+    ``update(edges)`` takes/returns ``(left_bev, right_bev)`` as lists of
+    ``(x_m, fwd_m)`` tuples, mirroring :func:`fit_bev_road_corridor`.
+    """
+
+    def __init__(self, alpha: float = 0.18, hold_frames: int = 8):
+        self.alpha = float(alpha)
+        self.hold_frames = int(hold_frames)
+        self._prev: Optional[Tuple[np.ndarray, np.ndarray]] = None
+        self._none_streak = 0
+
+    def reset(self) -> None:
+        """Cleanly forget the held corridor (e.g. at the start of a new clip)."""
+        self._prev = None
+        self._none_streak = 0
+
+    @staticmethod
+    def _to_tuples(arr: np.ndarray) -> List[Tuple[float, float]]:
+        return [(float(a), float(b)) for a, b in arr]
+
+    def update(
+        self, edges: Optional[Tuple[Sequence[float], Sequence[float]]]
+    ) -> Optional[Tuple[List[Tuple[float, float]], List[Tuple[float, float]]]]:
+        if edges is None:
+            self._none_streak += 1
+            if self._prev is not None and self._none_streak <= self.hold_frames:
+                left, right = self._prev
+                return self._to_tuples(left), self._to_tuples(right)
+            self.reset()
+            return None
+        left = np.asarray(edges[0], dtype=np.float32)
+        right = np.asarray(edges[1], dtype=np.float32)
+        if (
+            self._prev is None
+            or self._prev[0].shape != left.shape
+            or self._prev[1].shape != right.shape
+        ):
+            out = (left.copy(), right.copy())
+        else:
+            prev_l, prev_r = self._prev
+            out = (
+                self.alpha * left + (1.0 - self.alpha) * prev_l,
+                self.alpha * right + (1.0 - self.alpha) * prev_r,
+            )
+        self._prev = out
+        self._none_streak = 0
+        return self._to_tuples(out[0]), self._to_tuples(out[1])
 
 
 def render_road_ribbon(
