@@ -11,10 +11,13 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from src.features.drivable_area import (
+    RoadRibbonSmoother,
     compute_corridor_open_ratio,
     default_road_prompt_points,
+    fit_road_ribbon,
     fuse_drivable_masks,
     render_drivable_overlay,
+    render_road_ribbon,
     subtract_actor_masks,
 )
 
@@ -75,6 +78,108 @@ class TestDrivableArea(unittest.TestCase):
         self.assertNotIn("torch", sys.modules)
         self.assertNotIn("ultralytics", sys.modules)
         self.assertNotIn("transformers", sys.modules)
+
+
+def _trapezoid_mask_with_cutout(h: int = 360, w: int = 640) -> np.ndarray:
+    """Synthetic trapezoid road (narrow at horizon, wide at bottom) with a
+    rectangular vehicle cutout in the middle of the corridor."""
+    mask = np.zeros((h, w), dtype=np.uint8)
+    y_top, y_bot = 151, 345
+    for y in range(y_top, y_bot + 1):
+        t = (y - y_top) / float(y_bot - y_top)
+        xl = int(round(260 + (80 - 260) * t))
+        xr = int(round(380 + (560 - 380) * t))
+        mask[y, xl:xr + 1] = 1
+    mask[250:301, 290:351] = 0  # vehicle cutout, fully interior to the road
+    return mask
+
+
+class TestRoadRibbon(unittest.TestCase):
+    def test_fit_road_ribbon_spans_cutout_and_converges(self):
+        mask = _trapezoid_mask_with_cutout()
+        poly = fit_road_ribbon(mask)
+        self.assertIsNotNone(poly)
+        self.assertEqual(poly.dtype, np.float32)
+        self.assertEqual(poly.ndim, 2)
+        self.assertEqual(poly.shape[1], 2)
+        self.assertGreaterEqual(poly.shape[0], 8)
+        self.assertEqual(poly.shape[0] % 2, 0)
+
+        n = poly.shape[0] // 2
+        left, right = poly[:n], poly[n:]  # left: bottom->top, right: top->bottom
+
+        # Left edge descends in y (bottom->top); right edge ascends (top->bottom).
+        self.assertTrue(np.all(np.diff(left[:, 1]) < 0))
+        self.assertTrue(np.all(np.diff(right[:, 1]) > 0))
+
+        # Coordinates stay inside the image.
+        self.assertTrue(np.all(poly[:, 0] >= 0) and np.all(poly[:, 0] <= 639))
+        self.assertTrue(np.all(poly[:, 1] >= 0) and np.all(poly[:, 1] <= 359))
+
+        # Ribbon converges narrower at the top than at the bottom.
+        width_bottom = float(right[-1, 0] - left[0, 0])
+        width_top = float(right[0, 0] - left[-1, 0])
+        self.assertGreater(width_bottom, width_top)
+        self.assertGreater(width_bottom, 1.5 * width_top)
+
+        # The envelope spans cleanly ACROSS the vehicle cutout: at every row
+        # overlapping the cutout band, the edges stay outside the cutout.
+        cut_rows = np.where((left[:, 1] >= 250) & (left[:, 1] <= 300))[0]
+        self.assertGreater(len(cut_rows), 0)
+        for i in cut_rows:
+            self.assertLess(left[i, 0], 285.0)   # left edge left of cutout
+            self.assertGreater(right[i, 0], 355.0)  # right edge right of cutout
+
+    def test_fit_road_ribbon_empty_mask_returns_none(self):
+        self.assertIsNone(fit_road_ribbon(np.zeros((360, 640), dtype=np.uint8)))
+
+    def test_road_ribbon_smoother_ema_and_hold(self):
+        a = np.zeros((4, 2), dtype=np.float32)
+        b = np.full((4, 2), 100.0, dtype=np.float32)
+
+        s = RoadRibbonSmoother(alpha=0.25)
+        out = s.update(a)
+        self.assertTrue(np.allclose(out, a))
+
+        # EMA step: 0.25 * b + 0.75 * a = 25 (alpha weights the new frame).
+        out = s.update(b)
+        self.assertTrue(np.allclose(out, 25.0))
+
+        # Brief None frames hold the previous ribbon (hold_frames = 6).
+        for _ in range(6):
+            held = s.update(None)
+            self.assertIsNotNone(held)
+            self.assertTrue(np.allclose(held, 25.0))
+        # One frame beyond hold_frames the ribbon drops.
+        self.assertIsNone(s.update(None))
+
+        # After the drop, a fresh polygon is accepted directly.
+        out = s.update(a)
+        self.assertTrue(np.allclose(out, a))
+
+        # reset() cleanly forgets state.
+        s.update(b)
+        s.reset()
+        self.assertIsNone(s.update(None))
+
+    def test_render_road_ribbon_output_valid(self):
+        bgr = np.zeros((180, 320, 3), dtype=np.uint8)
+        # Left edge bottom->top, right edge top->bottom (fit_road_ribbon layout).
+        poly = np.array(
+            [[40, 170], [130, 60], [190, 60], [280, 170]],
+            dtype=np.float32,
+        )
+        out = render_road_ribbon(bgr, poly, alpha=0.16)
+        self.assertEqual(out.shape, (180, 320, 3))
+        self.assertEqual(out.dtype, np.uint8)
+        self.assertGreater(int(out.sum()), 0)
+        self.assertTrue(np.any(out != bgr))  # ribbon actually drawn
+
+        out_none = render_road_ribbon(bgr, None)
+        self.assertEqual(out_none.shape, bgr.shape)
+        self.assertEqual(out_none.dtype, np.uint8)
+        self.assertIsNot(out_none, bgr)  # returns a copy
+        self.assertTrue(np.array_equal(out_none, bgr))
 
 
 if __name__ == "__main__":

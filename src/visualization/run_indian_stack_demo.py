@@ -219,9 +219,13 @@ def main() -> None:
     parser.add_argument("--show-boxes", action="store_true", help="Overlay debug bounding boxes on RGB pane.")
     parser.add_argument("--show-actor-polys", action="store_true", help="Overlay magenta actor mask outlines on RGB pane.")
     parser.add_argument("--show-corridor-bar", action="store_true", help="Overlay L/C/R open-corridor text bar on RGB pane.")
-    parser.add_argument("--show-free-space", action="store_true", help="Carve actor masks out of road overlay (default: show continuous road surface).")
-    parser.add_argument("--road-alpha", type=float, default=0.22, help="Road overlay opacity (lower = cleaner).")
+    parser.add_argument("--show-free-space", action="store_true", help="Backwards-compatible shortcut for --road-style free (carve actor masks out of road overlay).")
+    parser.add_argument("--road-style", type=str, default="ribbon", choices=["ribbon", "surface", "free"],
+                        help="ribbon = calm geometric road envelope (default); surface = continuous road surface; free = carved drivable pixels.")
+    parser.add_argument("--road-alpha", type=float, default=0.16, help="Road overlay opacity (lower = cleaner).")
     args = parser.parse_args()
+
+    road_style = "free" if args.show_free_space else args.road_style
 
     # ---- Heavy imports ONLY here: --help above exits before any of this ----
     import torch
@@ -229,8 +233,11 @@ def main() -> None:
 
     from src.evaluation.direction_metrics import center_of_mass
     from src.features.drivable_area import (
+        RoadRibbonSmoother,
         compute_corridor_open_ratio,
+        fit_road_ribbon,
         render_drivable_overlay,
+        render_road_ribbon,
         subtract_actor_masks,
     )
     from src.features.ego_motion_comp import make_ego_mask
@@ -309,6 +316,7 @@ def main() -> None:
         ego_state = RollingEgoState(window_size=15)
         track_buf = TrackBuffer(max_age_s=1.5)
         smoother = EMAAttentionSmoother(alpha=args.ema_alpha)
+        ribbon_smoother = RoadRibbonSmoother(alpha=0.25)
         memory = SurroundMemory360(max_age_s=3.2)
         warner = WarningEngine(persist_frames=3, cooldown_s=2.5)
         if depth_model is not None:
@@ -386,17 +394,22 @@ def main() -> None:
                 corridor_acc[key] += corridor[key]
                 clip_corridor[key] += corridor[key]
 
-            display_mask = free_mask if args.show_free_space else cached_drivable
-            if not args.show_free_space:
-                # Close small interior gaps so the road surface reads as a calm, continuous ribbon.
-                kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-                display_mask = cv2.morphologyEx((display_mask > 0).astype(np.uint8), cv2.MORPH_CLOSE, kern)
-            rgb_overlay = render_drivable_overlay(
-                bgr,
-                display_mask,
-                polys if args.show_actor_polys else None,
-                alpha=args.road_alpha,
-            )
+            if road_style == "ribbon":
+                # Calm geometric road envelope flowing smoothly behind vehicles.
+                ribbon_poly = ribbon_smoother.update(fit_road_ribbon(cached_drivable))
+                rgb_overlay = render_road_ribbon(bgr, ribbon_poly, alpha=args.road_alpha)
+            else:
+                display_mask = free_mask if road_style == "free" else cached_drivable
+                if road_style == "surface":
+                    # Close small interior gaps so the road surface reads as a calm, continuous ribbon.
+                    kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+                    display_mask = cv2.morphologyEx((display_mask > 0).astype(np.uint8), cv2.MORPH_CLOSE, kern)
+                rgb_overlay = render_drivable_overlay(
+                    bgr,
+                    display_mask,
+                    polys if args.show_actor_polys else None,
+                    alpha=args.road_alpha,
+                )
 
             # ---- Fuse (empty world list: student passes through cleanly) + ByteTrack ----
             _, packed = fuse_and_pack_detections(dets11, [], bottom_mask_y=mask_y, merge_riders=True)

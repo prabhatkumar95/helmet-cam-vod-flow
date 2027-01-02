@@ -3,6 +3,9 @@
 Provides:
   - Pure-CPU helpers: ``default_road_prompt_points``, ``subtract_actor_masks``,
     ``compute_corridor_open_ratio``, ``render_drivable_overlay``
+  - Pure-CPU geometric road ribbon: ``fit_road_ribbon``, ``RoadRibbonSmoother``,
+    ``render_road_ribbon`` — a calm, continuous road envelope that flows
+    smoothly behind vehicles instead of jagged pixel cutouts
   - Lazy GPU wrappers: ``SAMRoadSegmenter`` (``sam2.1_t.pt``) and
     ``SegFormerRoadSegmenter`` (``nvidia/segformer-b0-finetuned-cityscapes-1024-1024``)
 
@@ -135,6 +138,149 @@ def render_drivable_overlay(
             pts = np.asarray(poly, dtype=np.int32).reshape(-1, 2)
             if len(pts) >= 3:
                 cv2.polylines(out, [pts], True, (255, 0, 255), 1, cv2.LINE_AA)
+    return out
+
+
+def fit_road_ribbon(
+    road_mask: np.ndarray,
+    min_row_frac: float = 0.42,
+    max_row_frac: float = 0.96,
+    n_samples: int = 16,
+) -> Optional[np.ndarray]:
+    """Fit a robust linear road-edge envelope from a binary ``(H, W)`` road mask.
+
+    Scans ``n_samples`` horizontal rows from ``max_row_frac * H`` (near bottom)
+    up to ``min_row_frac * H`` (horizon / far road). Each row whose road pixel
+    count is at least ``max(20, 0.08 * W)`` contributes its outermost left &
+    right road pixels. Left / right edges are fitted independently with a
+    degree-1 ``np.polyfit`` plus one outlier-trimming refit (drop rows whose
+    deviation exceeds ``1.5 * std``; refit when >= 4 rows remain), so a
+    vehicle cutout in the middle of the mask never deforms the envelope.
+
+    Returns a closed polygon ``pts`` of shape ``(2 * n_rows, 2)``
+    (``dtype=np.float32``; left edge bottom->top, right edge top->bottom),
+    or ``None`` when fewer than 4 valid rows exist.
+    """
+    mask = np.asarray(road_mask) > 0
+    h, w = mask.shape[:2]
+    if h < 4 or w < 18:
+        return None
+
+    y_bottom = int(min(h - 1, max_row_frac * h))
+    y_top = int(max(0, min_row_frac * h))
+    if y_bottom <= y_top:
+        return None
+
+    ys = np.unique(np.linspace(y_bottom, y_top, n_samples).astype(int))
+    min_px = max(20, int(0.08 * w))
+    rows: List[Tuple[float, float, float]] = []
+    for y in ys:
+        cols = np.flatnonzero(mask[int(y), :])
+        if cols.size >= min_px:
+            rows.append((float(y), float(cols[0]), float(cols[-1])))
+    if len(rows) < 4:
+        return None
+
+    ry = np.array([r[0] for r in rows], dtype=np.float64)
+    xl = np.array([r[1] for r in rows], dtype=np.float64)
+    xr = np.array([r[2] for r in rows], dtype=np.float64)
+
+    coef_l = np.polyfit(ry, xl, 1)
+    coef_r = np.polyfit(ry, xr, 1)
+
+    # Outlier trimming on BOTH edges: drop rows deviating > 1.5 * std, refit.
+    resid_l = xl - np.polyval(coef_l, ry)
+    resid_r = xr - np.polyval(coef_r, ry)
+    keep = np.ones(len(ry), dtype=bool)
+    std_l = float(resid_l.std())
+    std_r = float(resid_r.std())
+    if std_l > 1e-6:
+        keep &= np.abs(resid_l) <= 1.5 * std_l
+    if std_r > 1e-6:
+        keep &= np.abs(resid_r) <= 1.5 * std_r
+    if int(keep.sum()) >= 4:
+        coef_l = np.polyfit(ry[keep], xl[keep], 1)
+        coef_r = np.polyfit(ry[keep], xr[keep], 1)
+
+    left = np.polyval(coef_l, ry)
+    right = np.polyval(coef_r, ry)
+
+    # Sanity: enforce left < right - 16, then clamp into the image.
+    right = np.maximum(right, left + 16.0)
+    left = np.clip(left, 0.0, w - 1.0)
+    right = np.clip(right, 0.0, w - 1.0)
+
+    # rows are top->bottom (np.unique ascending); left edge bottom->top.
+    left_pts = np.stack([left[::-1], ry[::-1]], axis=1)
+    right_pts = np.stack([right, ry], axis=1)
+    return np.concatenate([left_pts, right_pts], axis=0).astype(np.float32)
+
+
+class RoadRibbonSmoother:
+    """EMA-smooths ``(N, 2)`` road-ribbon polygon vertices across frames.
+
+    Holds the previous ribbon on brief ``None`` frames (up to ``hold_frames``)
+    so a single dropped segmentation never flickers the HUD envelope.
+    """
+
+    def __init__(self, alpha: float = 0.25, hold_frames: int = 6):
+        self.alpha = float(alpha)
+        self.hold_frames = int(hold_frames)
+        self._prev: Optional[np.ndarray] = None
+        self._none_streak = 0
+
+    def reset(self) -> None:
+        """Cleanly forget the held ribbon (e.g. at the start of a new clip)."""
+        self._prev = None
+        self._none_streak = 0
+
+    def update(self, poly: Optional[np.ndarray]) -> Optional[np.ndarray]:
+        if poly is None:
+            self._none_streak += 1
+            if self._prev is not None and self._none_streak <= self.hold_frames:
+                return self._prev
+            self.reset()
+            return None
+        poly = np.asarray(poly, dtype=np.float32)
+        if self._prev is None or self._prev.shape != poly.shape:
+            out = poly.copy()
+        else:
+            out = self.alpha * poly + (1.0 - self.alpha) * self._prev
+        self._prev = out
+        self._none_streak = 0
+        return out
+
+
+def render_road_ribbon(
+    bgr: np.ndarray,
+    ribbon_poly: Optional[np.ndarray],
+    alpha: float = 0.16,
+    fill_color: Tuple[int, int, int] = (220, 200, 120),
+    edge_color: Tuple[int, int, int] = (240, 230, 160),
+) -> np.ndarray:
+    """Blend a calm translucent road ribbon with subtle left/right guide lines.
+
+    ``ribbon_poly`` follows :func:`fit_road_ribbon` layout: left edge
+    bottom->top in the first half, right edge top->bottom in the second half.
+    Only the two long edges are stroked (thin, anti-aliased) — no harsh
+    neon horizontal cutoffs at the top/bottom. ``None`` returns a copy.
+    """
+    out = bgr.copy()
+    if ribbon_poly is None:
+        return out
+    pts = np.asarray(ribbon_poly, dtype=np.int32).reshape(-1, 2)
+    n = len(pts) // 2
+    if n < 2:
+        return out
+
+    overlay = out.copy()
+    cv2.fillPoly(overlay, [pts], fill_color)
+    out = cv2.addWeighted(overlay, alpha, out, 1.0 - alpha, 0)
+
+    left_edge = pts[:n]        # bottom -> top
+    right_edge = pts[n:]       # top -> bottom
+    cv2.polylines(out, [left_edge], False, edge_color, 1, cv2.LINE_AA)
+    cv2.polylines(out, [right_edge], False, edge_color, 1, cv2.LINE_AA)
     return out
 
 
